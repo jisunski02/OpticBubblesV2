@@ -28,8 +28,15 @@ kotlin {
             api(project(":core:ui"))
             api(project(":core:scan"))
         }
+        val desktopTest by getting {
+            dependencies {
+                // The native graphics library, which only the app module brings in otherwise.
+                implementation(compose.desktop.currentOs)
+            }
+        }
         commonTest.dependencies {
             implementation(libs.kotlin.test)
+            implementation(project(":core:testing"))
         }
     }
 }
