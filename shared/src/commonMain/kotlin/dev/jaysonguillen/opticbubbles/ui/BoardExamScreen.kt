@@ -282,7 +282,7 @@ fun BoardExamScreen(
                                 val q = PersonName.identity(query)
                                 val shown = outcomes
                                     .filter { it.status.matches(filter) }
-                                    .filter { band < 0 || (it.status != BoardStatus.INCOMPLETE && it.average != null && (it.average / 10).toInt().coerceIn(0, 9) == band) }
+                                    .filter { band < 0 || (it.status != BoardStatus.INCOMPLETE && it.average?.let { average -> (average / 10).toInt().coerceIn(0, 9) == band } == true) }
                                     .filter { q.isEmpty() || q in PersonName.identity(it.student.name) || q in it.student.examineeNo.lowercase() }
                                     .let { list ->
                                         when (sort) {

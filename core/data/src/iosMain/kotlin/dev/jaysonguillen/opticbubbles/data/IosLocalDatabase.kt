@@ -5,15 +5,27 @@ package dev.jaysonguillen.opticbubbles.data
 import app.cash.sqldelight.db.QueryResult
 import app.cash.sqldelight.driver.native.NativeSqliteDriver
 import dev.jaysonguillen.opticbubbles.db.OpticBubblesDb
-import dev.jaysonguillen.opticbubbles.readFile
 import kotlinx.cinterop.BetaInteropApi
 import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.cinterop.addressOf
+import kotlinx.cinterop.usePinned
 import platform.Foundation.NSApplicationSupportDirectory
+import platform.Foundation.NSData
+import platform.Foundation.NSURL
+import platform.Foundation.dataWithContentsOfURL
 import platform.Foundation.NSDate
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSSearchPathForDirectoriesInDomains
 import platform.Foundation.NSUserDomainMask
 import platform.Foundation.timeIntervalSince1970
+import platform.posix.memcpy
+
+private fun readFile(url: NSURL): ByteArray? {
+    val data = NSData.dataWithContentsOfURL(url) ?: return null
+    val bytes = ByteArray(data.length.toInt())
+    if (bytes.isNotEmpty()) bytes.usePinned { memcpy(it.addressOf(0), data.bytes, data.length) }
+    return bytes
+}
 
 /**
  * The app's database on this phone. It can write a copy of everything out ([backupTo]) and replace everything with a

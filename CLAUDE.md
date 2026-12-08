@@ -12,9 +12,9 @@ Run from the repo root. The shell's PATH may lack core tools; if `grep`/`tail` e
 
 - Build Android debug APK: `./gradlew :androidApp:assembleDebug`
 - Quick compile check: `./gradlew :androidApp:compileDebugKotlin` (`--offline` fails unless every dependency is cached)
-- Shared unit tests (JVM, includes `commonTest` + `androidHostTest`): `./gradlew :shared:testAndroidHostTest`
+- Shared unit tests (JVM, includes `commonTest` + `androidHostTest`): `./gradlew :shared:testAndroidHostTest :core:data:testAndroidHostTest :core:sheet:testAndroidHostTest` (each module has its own tests)
 - Single test class / method: `./gradlew :shared:testAndroidHostTest --tests "dev.jaysonguillen.opticbubbles.scan.AnswerReaderTest"` (append `.methodName` for one test)
-- iOS tests: `./gradlew :shared:iosSimulatorArm64Test`
+- iOS tests: `./gradlew :shared:iosSimulatorArm64Test :core:data:iosSimulatorArm64Test :core:sheet:iosSimulatorArm64Test`
 - iOS app: open `iosApp/` in Xcode and run there.
 
 No lint task is configured.
@@ -31,7 +31,7 @@ Whenever a feature, UI or logic change is made, update the tests it affects in t
 
 ![Modules and platform seams](docs/architecture.svg)
 
-Modules: `:shared` (UI, scan, data), `:core:sheet` (sheet layout/code/header, PDF and canvas painters; no dependencies on the rest), `:androidApp` (Activity + camera), and `iosApp/` (Xcode shell that hosts the shared Compose UI). The code is being split into `:core:*` and `:feature:*` modules incrementally (package names are kept, so imports don't change); each new module declares the same Android + iOS targets and its own tests. Run a module's tests with `./gradlew :core:sheet:testAndroidHostTest`.
+Modules: `:shared` (UI, scan), `:core:data` (SQLDelight schema, `Repository`, scoring/grading, CSV, platform database drivers; depends on `:core:sheet`), `:core:sheet` (sheet layout/code/header, PDF and canvas painters; no dependencies on the rest), `:androidApp` (Activity + camera), and `iosApp/` (Xcode shell that hosts the shared Compose UI). The code is being split into `:core:*` and `:feature:*` modules incrementally (package names are kept, so imports don't change); each new module declares the same Android + iOS targets and its own tests. Run a module's tests with `./gradlew :core:sheet:testAndroidHostTest`.
 
 **Shared UI and navigation.** `shared/.../App.kt` is the whole navigation graph: a hand-rolled `stack` of `Screen` sealed-interface entries, not a navigation library. Screens in `ui/` are plain composables that take a `Repository` and callbacks. Platform pieces are injected into `App` as interfaces/function types (`ScannerScreen`, `ResultAnnotator`, `SheetExporter`, `SheetPreviewer`, `DataTransfer`), implemented in `androidApp` and `shared/iosMain`.
 
@@ -44,7 +44,7 @@ Modules: `:shared` (UI, scan, data), `:core:sheet` (sheet layout/code/header, PD
 - Android: `androidApp/.../scan/` wraps this with CameraX + OpenCV (`FrameProcessor`, `SheetScanner`, `PhotoScan` for gallery photos). iOS has its own `shared/iosMain/.../scan/` equivalents (`IosScannerScreen`, AVFoundation). Both end in the shared `ScanCapture` (answers string with one char per item: a letter, `_` blank, `*` multiple, plus page JPEGs, name-line image, doubtful items).
 - `ScannerRequest` (in `ui/ScannerScreen.kt`) is the contract between `App.kt` and the platform camera. Single mode (a student chosen) calls `onCapture` and goes to `ReviewScreen`; batch mode (no student) keeps the camera open and uses the `naming` dialog + `onSaveSheet` per sheet, then `AssignScreen` for sheets left unnamed.
 
-**Data.** SQLDelight; schema is `shared/src/commonMain/sqldelight/.../db/Schema.sq`. `data/Repository.kt` is the single access point (Flows via `asFlow()`); foreign keys are enabled with a PRAGMA at `openDatabase` and the schema relies on `ON DELETE CASCADE`. Scoring/grading logic lives in `data/` (`Scoring`, `Grading`, `ItemAnalysis`, `StudentProgress`), with CSV import/export and backup/restore alongside. Platform drivers: `androidMain/data/AndroidDatabase.kt`, iOS native driver (links `-lsqlite3`).
+**Data.** SQLDelight; schema is `core/data/src/commonMain/sqldelight/.../db/Schema.sq`. `data/Repository.kt` is the single access point (Flows via `asFlow()`); foreign keys are enabled with a PRAGMA at `openDatabase` and the schema relies on `ON DELETE CASCADE`. Scoring/grading logic lives in `data/` (`Scoring`, `Grading`, `ItemAnalysis`, `StudentProgress`), with CSV import/export and backup/restore alongside. Platform drivers: `androidMain/data/AndroidDatabase.kt`, iOS native driver (links `-lsqlite3`).
 
 **Source sets.** `commonMain` (UI, scan, sheet, data), `androidMain`, `iosMain`, tests in `commonTest`, `androidHostTest` (needs the JVM SQLite driver, e.g. `RepositoryTest`) and `iosTest`. Use `expect/actual`-style files named `*.android.kt` / iOS equivalents for platform bits.
 

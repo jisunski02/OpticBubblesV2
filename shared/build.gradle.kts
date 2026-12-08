@@ -5,7 +5,6 @@ plugins {
     alias(libs.plugins.androidMultiplatformLibrary)
     alias(libs.plugins.composeMultiplatform)
     alias(libs.plugins.composeCompiler)
-    alias(libs.plugins.sqldelight)
 }
 
 kotlin {
@@ -46,21 +45,19 @@ kotlin {
         androidMain.dependencies {
             implementation(libs.compose.uiToolingPreview)
             implementation(libs.compose.uiTooling)
-            implementation(libs.sqldelight.androidDriver)
             implementation(libs.androidx.activity.compose)
         }
         iosMain.dependencies {
-            implementation(libs.sqldelight.nativeDriver)
         }
         iosTest.dependencies {
             implementation(libs.kotlinx.coroutines.test)
         }
         getByName("androidHostTest").dependencies {
-            implementation(libs.sqldelight.jvmDriver)
             implementation(libs.kotlinx.coroutines.test)
         }
         commonMain.dependencies {
             api(project(":core:sheet"))
+            api(project(":core:data"))
             implementation(libs.compose.runtime)
             implementation(libs.compose.foundation)
             implementation(libs.compose.material3)
@@ -70,8 +67,6 @@ kotlin {
             implementation(libs.compose.uiToolingPreview)
             implementation(libs.androidx.lifecycle.viewmodelCompose)
             implementation(libs.androidx.lifecycle.runtimeCompose)
-            implementation(libs.sqldelight.runtime)
-            implementation(libs.sqldelight.coroutines)
         }
         commonTest.dependencies {
             implementation(libs.kotlin.test)
@@ -79,13 +74,6 @@ kotlin {
     }
 }
 
-sqldelight {
-    databases {
-        create("OpticBubblesDb") {
-            packageName.set("dev.jaysonguillen.opticbubbles.db")
-        }
-    }
-}
 
 dependencies {
     androidRuntimeClasspath(libs.compose.uiTooling)
