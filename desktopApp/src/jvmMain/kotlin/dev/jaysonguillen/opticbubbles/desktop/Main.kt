@@ -7,6 +7,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -29,6 +30,7 @@ import dev.jaysonguillen.opticbubbles.restoreNotice
 import dev.jaysonguillen.opticbubbles.scan.DesktopResultAnnotator
 import dev.jaysonguillen.opticbubbles.scan.DesktopScannerScreen
 import dev.jaysonguillen.opticbubbles.ui.DesktopFiles
+import dev.jaysonguillen.opticbubbles.ui.LocalScanFromFiles
 import dev.jaysonguillen.opticbubbles.ui.DesktopSheetExporter
 import dev.jaysonguillen.opticbubbles.ui.DesktopSheetPreviewer
 import dev.jaysonguillen.opticbubbles.ui.theme.OpticTheme
@@ -91,6 +93,7 @@ fun main() = application {
             }
         } else {
             key(generation) {
+                CompositionLocalProvider(LocalScanFromFiles provides true) {
                 AppKoin(
                     platformModule(
                         repository = { database.repository },
@@ -102,6 +105,7 @@ fun main() = application {
                     ),
                 ) {
                     App(startMessage = notice)
+                }
                 }
             }
         }

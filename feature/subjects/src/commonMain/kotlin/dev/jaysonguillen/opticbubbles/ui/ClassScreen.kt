@@ -32,7 +32,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Assessment
-import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.CopyAll
@@ -209,7 +208,7 @@ fun ClassScreen(
                             }
                         }) { Icon(Icons.Rounded.Share, contentDescription = "Share an exam's scores as a spreadsheet") }
                     }
-                    IconButton(onClick = onScan, enabled = canScan) { Icon(Icons.Rounded.CameraAlt, contentDescription = "Scan sheets", tint = Color.White.copy(alpha = if (canScan) 1f else 0.4f)) }
+                    IconButton(onClick = onScan, enabled = canScan) { Icon(scanIcon(), contentDescription = "Scan sheets", tint = Color.White.copy(alpha = if (canScan) 1f else 0.4f)) }
                 },
                 below = { PillTabs(if (board) listOf("Examinees", "Ratings") else CLASS_TABS.map { it.label }, CLASS_TABS.map { it.icon }, tab, onTab) },
             )
@@ -218,7 +217,7 @@ fun ClassScreen(
         floatingActionButton = {
             when (tab) {
                 0 -> PrimaryFab(if (board) "Add examinee" else "Add student", Icons.Rounded.PersonAdd, fabExpanded) { addingStudent = true }
-                else -> PrimaryFab("Scan sheets", Icons.Rounded.CameraAlt, fabExpanded, enabled = canScan) {
+                else -> PrimaryFab("Scan sheets", scanIcon(), fabExpanded, enabled = canScan) {
                     if (canScan) onScan() else scope.launch { snackbar.currentSnackbarData?.dismiss(); snackbar.showSnackbar(scanBlockedReason) }
                 }
             }
@@ -302,7 +301,7 @@ fun ClassScreen(
                         if (results.isEmpty()) item {
                             EmptyState(
                                 Icons.Rounded.Assessment, "No scores yet",
-                                if (canScan) "Tap Scan sheets, pick a student and an answer key, and point the camera at the shaded sheet." else "$scanBlockedReason, then you can scan sheets here.",
+                                if (canScan) if (LocalScanFromFiles.current) "Tap Scan sheets, pick an answer key, and choose pictures of the shaded sheets." else "Tap Scan sheets, pick a student and an answer key, and point the camera at the shaded sheet." else "$scanBlockedReason, then you can scan sheets here.",
                             )
                         } else {
                             if (unassigned > 0) item { UnassignedBanner(unassigned) { onAssign(null) } }

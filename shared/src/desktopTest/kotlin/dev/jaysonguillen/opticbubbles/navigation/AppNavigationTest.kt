@@ -5,6 +5,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.printToString
 import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -16,6 +17,7 @@ import dev.jaysonguillen.opticbubbles.data.DesktopLocalDatabase
 import dev.jaysonguillen.opticbubbles.di.AppKoin
 import dev.jaysonguillen.opticbubbles.di.platformModule
 import dev.jaysonguillen.opticbubbles.sheet.SheetSpec
+import dev.jaysonguillen.opticbubbles.ui.LocalScanFromFiles
 import dev.jaysonguillen.opticbubbles.ui.NoDataTransfer
 import dev.jaysonguillen.opticbubbles.ui.ScanCapture
 import dev.jaysonguillen.opticbubbles.ui.ScannerRequest
@@ -58,7 +60,8 @@ class AppNavigationTest {
     /** The request the app last handed the camera screen, so a test can play the camera's part. */
     private var scanRequest: ScannerRequest? = null
 
-    private fun ComposeUiTest.showApp(startMessage: String? = null) = setContent {
+    private fun ComposeUiTest.showApp(startMessage: String? = null, scanFromFiles: Boolean = false) = setContent {
+      CompositionLocalProvider(LocalScanFromFiles provides scanFromFiles) {
         val scanner: ScannerScreen = { request -> scanRequest = request; Text("Fake camera") }
         AppKoin(
             platformModule(
@@ -70,6 +73,7 @@ class AppNavigationTest {
                 transfer = NoDataTransfer,
             ),
         ) { App(startMessage) }
+      }
     }
 
     private fun ComposeUiTest.waitForText(text: String) = waitFor("\"$text\" to show") { onAllNodesWithTextCount(text) > 0 }
@@ -177,12 +181,12 @@ class AppNavigationTest {
     }
 
     /** A class with one student and one finished answer key, opened to its screen. */
-    private fun ComposeUiTest.openClassReadyToScan(): Long {
+    private fun ComposeUiTest.openClassReadyToScan(scanFromFiles: Boolean = false): Long {
         val subject = database.repository.addSubject("Math")
         val classId = database.repository.addClass(subject, "7-Sampaguita")
         val studentId = database.repository.addStudent(classId, "Ana Cruz")
         database.repository.addKey(subject, "Quiz 1", SheetSpec(20, 4), "A".repeat(20))
-        showApp()
+        showApp(scanFromFiles = scanFromFiles)
         waitForText("Math")
         onNodeWithText("Math").performClick()
         waitForText("7-Sampaguita")
@@ -279,6 +283,19 @@ class AppNavigationTest {
         back()
         waitForNoText("Save answer key")
         waitForText("Quiz 1")                 // still on the Answer keys tab, not reset to Classes
+    }
+
+    @Test
+    fun whereSheetsAreScannedFromFilesTheSetupOffersPicturesAndNeverACamera() = runComposeUiTest {
+        openClassReadyToScan(scanFromFiles = true)
+
+        onNodeWithContentDescription("Scan sheets").performClick()
+        waitForText("Choose the exam, then how to scan")
+        waitForText("Quiz 1")
+        onNodeWithText("Quiz 1").performClick()
+
+        waitForText("Choose pictures to scan")
+        waitForNoText("Open camera")
     }
 }
 
