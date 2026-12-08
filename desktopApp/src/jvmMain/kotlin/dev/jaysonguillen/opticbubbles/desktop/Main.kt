@@ -50,7 +50,7 @@ fun main() = application {
         var generation by remember { mutableStateOf(0) }
         var restoring by remember { mutableStateOf(false) }
         var notice by remember { mutableStateOf<String?>(null) }
-        val beforeRestore = remember { File(database.file.parentFile, DesktopDataTransfer.BEFORE_RESTORE) }
+        val beforeRestore = remember { File(database.folder, DesktopDataTransfer.BEFORE_RESTORE) }
 
         /** Replaces everything with the backup in [source], after the screens have left so nothing is reading the database. */
         fun swapIn(source: File, deleteWhenDone: Boolean) {

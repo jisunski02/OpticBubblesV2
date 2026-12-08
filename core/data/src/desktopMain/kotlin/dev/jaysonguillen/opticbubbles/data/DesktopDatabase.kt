@@ -9,17 +9,42 @@ import java.util.Properties
 /**
  * The app's database on a desktop computer. It can write a copy of everything out ([backupTo]) and replace everything
  * with a backup ([restoreFrom]); after a restore, use the new [repository] and drop the old one.
+ *
+ * A restore never deletes or overwrites the database in use. The SQLite driver keeps one open connection per thread and
+ * only closes the calling thread's own, and Windows won't delete a file while any connection has it open. So a restore
+ * copies the backup to a new file, opens that, and records it as the current database; the old file is cleaned up the
+ * next time the app starts, when nothing has it open.
+ *
+ * [file] is where the database starts; after restores the current database is a sibling file with a numbered name.
  */
-class DesktopLocalDatabase(val file: File = defaultFile()) {
-    private var driver: JdbcSqliteDriver = open()
+class DesktopLocalDatabase(private val file: File = defaultFile()) {
+    /** The folder the app keeps its database and related files in. */
+    val folder: File = file.absoluteFile.parentFile
+    private val baseName = file.nameWithoutExtension
+    private val pointer = File(folder, "$baseName.current")
+
+    /** The database file in use right now. */
+    var currentFile: File = readPointer()
+        private set
+
+    private var driver: JdbcSqliteDriver = open(currentFile)
     var repository: Repository = Repository(openDatabase(driver), now = System::currentTimeMillis)
         private set
 
-    private fun open(): JdbcSqliteDriver {
-        file.parentFile?.mkdirs()
+    init {
+        removeOldDatabases()
+    }
+
+    private fun readPointer(): File {
+        val named = runCatching { pointer.readText().trim() }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { File(folder, it) }
+        return if (named != null && named.exists()) named else file
+    }
+
+    private fun open(target: File): JdbcSqliteDriver {
+        folder.mkdirs()
         // Foreign keys are a per-connection setting, and the driver opens one connection per thread.
         val properties = Properties().apply { setProperty("foreign_keys", "true") }
-        return JdbcSqliteDriver("jdbc:sqlite:${file.absolutePath}", properties, OpticBubblesDb.Schema)
+        return JdbcSqliteDriver("jdbc:sqlite:${target.absolutePath}", properties, OpticBubblesDb.Schema)
     }
 
     /** Writes a consistent copy of the whole database to [target]. */
@@ -29,41 +54,48 @@ class DesktopLocalDatabase(val file: File = defaultFile()) {
         val done = runCatching { driver.execute(null, "VACUUM INTO '${target.absolutePath.replace("'", "''")}'", 0) }.isSuccess && target.length() > 0
         if (!done) {
             target.delete()
-            file.copyTo(target, overwrite = true)
+            currentFile.copyTo(target, overwrite = true)
         }
     }
 
     /**
      * Replaces everything with the database in [source], if it is a real backup from this app (or an older version of it,
-     * which is upgraded on opening). A copy of what was here is kept at [safetyCopy] first, and put back if the new one
-     * can't be opened.
+     * which is upgraded on opening). A copy of what was here is kept at [safetyCopy] first. Nothing in use is touched until
+     * the new database has opened, so a file that turns out not to open leaves everything as it was.
      */
     fun restoreFrom(source: File, safetyCopy: File): RestoreResult {
         val counts = inspect(source)
         if (counts is RestoreResult.Rejected) return counts
 
         backupTo(safetyCopy)
-        driver.close()
-        deleteDatabaseFiles()
-        source.copyTo(file, overwrite = true)
+        val incoming = File(folder, "$baseName-${System.currentTimeMillis()}.db")
         return try {
-            reopen()
+            source.copyTo(incoming, overwrite = true)
+            val reopened = open(incoming)
+            val rebuilt = Repository(openDatabase(reopened), now = System::currentTimeMillis)
+            pointer.writeText(incoming.name)
+            runCatching { driver.close() }
+            driver = reopened
+            repository = rebuilt
+            currentFile = incoming
             counts
         } catch (e: Exception) {
-            deleteDatabaseFiles()
-            safetyCopy.copyTo(file, overwrite = true)
-            reopen()
+            deleteDatabaseFiles(incoming)
             RestoreResult.Rejected("That file couldn't be opened, so nothing was changed.")
         }
     }
 
-    private fun reopen() {
-        driver = open()
-        repository = Repository(openDatabase(driver), now = System::currentTimeMillis)
+    private fun deleteDatabaseFiles(target: File) {
+        for (suffix in listOf("", "-journal", "-wal", "-shm")) File(target.path + suffix).delete()
     }
 
-    private fun deleteDatabaseFiles() {
-        for (suffix in listOf("", "-journal", "-wal", "-shm")) File(file.path + suffix).delete()
+    /** Deletes databases a restore has replaced. Skipped quietly for any that are still locked. */
+    private fun removeOldDatabases() {
+        val stale = folder.listFiles { candidate ->
+            val name = candidate.name
+            name != currentFile.name && (name == "$baseName.db" || (name.startsWith("$baseName-") && ".db" in name))
+        } ?: return
+        for (old in stale) runCatching { old.delete() }
     }
 
     /** Checks [candidate] is a sound OpticBubbles database no newer than this app, and counts what is in it. */
