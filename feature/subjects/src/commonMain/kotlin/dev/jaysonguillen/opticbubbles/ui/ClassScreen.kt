@@ -216,7 +216,8 @@ fun ClassScreen(
         snackbarHost = { SnackbarHost(snackbar) },
         floatingActionButton = {
             when (tab) {
-                0 -> PrimaryFab(if (board) "Add examinee" else "Add student", Icons.Rounded.PersonAdd, fabExpanded) { addingStudent = true }
+                // Board examinees are the teacher's own list; a school can only limit adding to a class roster.
+                0 -> if (board || allowed(Capabilities.MANAGE_STUDENTS)) PrimaryFab(if (board) "Add examinee" else "Add student", Icons.Rounded.PersonAdd, fabExpanded) { addingStudent = true }
                 else -> PrimaryFab("Scan sheets", scanIcon(), fabExpanded, enabled = canScan) {
                     if (canScan) onScan() else scope.launch { snackbar.currentSnackbarData?.dismiss(); snackbar.showSnackbar(scanBlockedReason) }
                 }

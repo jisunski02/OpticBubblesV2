@@ -40,8 +40,20 @@ class AccountMessagesTest {
 
     @Test
     fun capabilitiesReadAsPlainWords() {
-        assertEquals("Scan sheets", capabilityLabel("scan"))
+        assertEquals("Correct scanned scores", capabilityLabel("correct_scores"))
         assertEquals("Edit answer keys", capabilityLabel("edit_answer_keys"))
         assertEquals("Faculty", roleLabel("faculty"))
+    }
+}
+
+class BlockedMessagesTest {
+    @Test
+    fun eachReasonSaysWhatToDoAndThatTheRecordsAreSafe() {
+        for (reason in dev.jaysonguillen.opticbubbles.network.BlockReason.entries) {
+            assertTrue(blockedExplanation(reason).contains("records on this device are safe"), reason.name)
+        }
+        assertTrue(blockedExplanation(dev.jaysonguillen.opticbubbles.network.BlockReason.Disabled).contains("administrator"))
+        assertTrue(blockedExplanation(dev.jaysonguillen.opticbubbles.network.BlockReason.Expired).contains("Connect to the internet"))
+        assertTrue(blockedTitle(dev.jaysonguillen.opticbubbles.network.BlockReason.Disabled) != blockedTitle(dev.jaysonguillen.opticbubbles.network.BlockReason.Expired))
     }
 }

@@ -8,12 +8,15 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.headersOf
 import dev.jaysonguillen.opticbubbles.network.DeviceInfo
 import dev.jaysonguillen.opticbubbles.network.InMemorySessionStore
 import dev.jaysonguillen.opticbubbles.network.SessionManager
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -66,7 +69,7 @@ class AppNavigationTest {
     /** The request the app last handed the camera screen, so a test can play the camera's part. */
     private var scanRequest: ScannerRequest? = null
 
-    private fun ComposeUiTest.showApp(startMessage: String? = null, scanFromFiles: Boolean = false) = setContent {
+    private fun ComposeUiTest.showApp(startMessage: String? = null, scanFromFiles: Boolean = false, session: SessionManager = quietSession()) = setContent {
       CompositionLocalProvider(LocalScanFromFiles provides scanFromFiles) {
         val scanner: ScannerScreen = { request -> scanRequest = request; Text("Fake camera") }
         AppKoin(
@@ -77,10 +80,24 @@ class AppNavigationTest {
                 scanner = scanner,
                 annotator = { _, _, _, _ -> null },
                 transfer = NoDataTransfer,
-                session = SessionManager(MockEngine { respond("", HttpStatusCode.NotFound) }, InMemorySessionStore(), DeviceInfo("desktop", "Test", "1")),
+                session = session,
             ),
         ) { App(startMessage) }
       }
+    }
+
+    private fun quietSession() = SessionManager(MockEngine { respond("", HttpStatusCode.NotFound) }, InMemorySessionStore(), DeviceInfo("desktop", "Test", "1"))
+
+    /** A session already signed in as a teacher whose school has [status] and the given capabilities on, as a fake server would say. */
+    private fun signedInSession(status: String = "active", allowed: List<String> = emptyList(), validUntil: String = "2999-01-01T00:00:00Z"): SessionManager {
+        val capabilities = listOf("manage_students", "manage_keys", "correct_scores").joinToString(",") { "\"$it\":{\"allowed\":${it in allowed}}" }
+        val reply = """{"access_token":"a","refresh_token":"r","user":{"id":"U","name":"Mia","email":"mia@school.test","role":"faculty"},"school":{"id":"S","name":"Demo School"},"policy":{"version":1,"status":"$status","capabilities":{$capabilities},"valid_until":"$validUntil"}}"""
+        val session = SessionManager(
+            MockEngine { respond(reply, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json")) },
+            InMemorySessionStore(), DeviceInfo("desktop", "Test", "1"),
+        )
+        kotlinx.coroutines.runBlocking { session.signIn("http://localhost:8080", "demo", "mia@school.test", "x") }
+        return session
     }
 
     private fun ComposeUiTest.waitForText(text: String) = waitFor("\"$text\" to show") { onAllNodesWithTextCount(text) > 0 }
@@ -101,6 +118,9 @@ class AppNavigationTest {
         }
         throw AssertionError("Waited for $what, but the screen was:\n${onRoot().printToString(maxDepth = 14)}")
     }
+
+    private fun ComposeUiTest.waitForDescription(description: String) = waitFor("\"$description\" button to show") { onAllNodesWithContentDescription(description).fetchSemanticsNodes().isNotEmpty() }
+    private fun ComposeUiTest.waitForNoDescription(description: String) = waitFor("\"$description\" button to be absent") { onAllNodesWithContentDescription(description).fetchSemanticsNodes().isEmpty() }
 
     private fun ComposeUiTest.onAllNodesWithTextCount(text: String) = onAllNodesWithText(text).fetchSemanticsNodes().size
     private fun ComposeUiTest.back() = onNodeWithContentDescription("Back").performClick()
@@ -270,6 +290,56 @@ class AppNavigationTest {
         onNodeWithText("Done").performClick()
         waitForText("Scores")
         waitForNoText("Done")
+    }
+
+    @Test
+    fun aDisabledAccountSeesOnlyTheBlockedScreenAndSigningOutGivesTheAppBack() = runComposeUiTest {
+        database.repository.addSubject("Math")
+        showApp(session = signedInSession(status = "disabled"))
+
+        waitForText("This account is switched off")
+        waitForNoText("My subjects")
+        onNodeWithText("Sign out").performClick()
+        waitForText("My subjects")
+        waitForText("Math")
+    }
+
+    @Test
+    fun anExpiredAllowanceAsksToConnectAndKeepsTheRecordsSafe() = runComposeUiTest {
+        showApp(session = signedInSession(validUntil = "2020-01-01T00:00:00Z"))
+        waitForText("Connect to keep using the app")
+        waitForNoText("My subjects")
+    }
+
+    @Test
+    fun aSchoolThatSwitchedOffStudentsAndKeysHidesTheButtonsButScanningStays() = runComposeUiTest {
+        val subject = database.repository.addSubject("Math")
+        database.repository.addClass(subject, "7-Sampaguita")
+        showApp(session = signedInSession(allowed = emptyList()))
+        waitForText("Math")
+        onNodeWithText("Math").performClick()
+        waitForText("Answer keys")
+        onNodeWithText("Answer keys").performClick()
+        waitForNoDescription("New answer key")
+        onNodeWithText("Classes").performClick()
+        onNodeWithText("7-Sampaguita").performClick()
+        waitForText("Scores")
+        waitForNoDescription("Add student")
+    }
+
+    @Test
+    fun aSchoolThatAllowsStudentsAndKeysShowsTheButtons() = runComposeUiTest {
+        val subject = database.repository.addSubject("Math")
+        database.repository.addClass(subject, "7-Sampaguita")
+        showApp(session = signedInSession(allowed = listOf("manage_students", "manage_keys")))
+        waitForText("Math")
+        onNodeWithText("Math").performClick()
+        waitForText("Answer keys")
+        onNodeWithText("Answer keys").performClick()
+        waitForDescription("New answer key")
+        onNodeWithText("Classes").performClick()
+        onNodeWithText("7-Sampaguita").performClick()
+        waitForDescription("Add student")
     }
 
     @Test
