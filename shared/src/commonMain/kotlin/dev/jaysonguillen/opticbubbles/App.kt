@@ -1,6 +1,6 @@
 package dev.jaysonguillen.opticbubbles
 
-import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
@@ -8,86 +8,95 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.ui.Modifier
-import dev.jaysonguillen.opticbubbles.ui.theme.OpticTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import dev.jaysonguillen.opticbubbles.data.DEFAULT_PASSING_MARK
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import dev.jaysonguillen.opticbubbles.ui.BackHandler
+import androidx.compose.ui.Modifier
+import androidx.navigation.NavBackStackEntry
+import androidx.navigation.NavDestination.Companion.hasRoute
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.toRoute
 import dev.jaysonguillen.opticbubbles.data.AnswerKey
+import dev.jaysonguillen.opticbubbles.data.DEFAULT_PASSING_MARK
 import dev.jaysonguillen.opticbubbles.data.Repository
-import dev.jaysonguillen.opticbubbles.sheet.SheetSpec
-import kotlinx.coroutines.flow.first
 import dev.jaysonguillen.opticbubbles.di.ScannerQualifier
 import dev.jaysonguillen.opticbubbles.di.appInject
+import dev.jaysonguillen.opticbubbles.navigation.AnalysisRoute
+import dev.jaysonguillen.opticbubbles.navigation.AssignRoute
+import dev.jaysonguillen.opticbubbles.navigation.BoardExamRoute
+import dev.jaysonguillen.opticbubbles.navigation.BoardExamsRoute
+import dev.jaysonguillen.opticbubbles.navigation.BoardPresetEditorRoute
+import dev.jaysonguillen.opticbubbles.navigation.BoardPresetsRoute
+import dev.jaysonguillen.opticbubbles.navigation.BoardSetupRoute
+import dev.jaysonguillen.opticbubbles.navigation.ClassRoute
+import dev.jaysonguillen.opticbubbles.navigation.DataRoute
+import dev.jaysonguillen.opticbubbles.navigation.ExamineeRoute
+import dev.jaysonguillen.opticbubbles.navigation.GeneratorRoute
+import dev.jaysonguillen.opticbubbles.navigation.KeyEditorRoute
+import dev.jaysonguillen.opticbubbles.navigation.ResultImageRoute
+import dev.jaysonguillen.opticbubbles.navigation.ReviewRoute
+import dev.jaysonguillen.opticbubbles.navigation.ScanRoute
+import dev.jaysonguillen.opticbubbles.navigation.ScanSetupRoute
+import dev.jaysonguillen.opticbubbles.navigation.SheetPreviewRoute
+import dev.jaysonguillen.opticbubbles.navigation.SheetSettingsRoute
+import dev.jaysonguillen.opticbubbles.navigation.StudentRoute
+import dev.jaysonguillen.opticbubbles.navigation.SubjectRoute
+import dev.jaysonguillen.opticbubbles.navigation.SubjectsRoute
+import dev.jaysonguillen.opticbubbles.sheet.SheetHeader
+import dev.jaysonguillen.opticbubbles.sheet.SheetSpec
 import dev.jaysonguillen.opticbubbles.ui.AnalysisScreen
 import dev.jaysonguillen.opticbubbles.ui.AssignScreen
-import dev.jaysonguillen.opticbubbles.ui.StudentScreen
-import dev.jaysonguillen.opticbubbles.ui.SheetSettingsScreen
-import dev.jaysonguillen.opticbubbles.ui.LocalSheetHeader
-import dev.jaysonguillen.opticbubbles.sheet.SheetHeader
-import dev.jaysonguillen.opticbubbles.ui.LocalPassingMark
+import dev.jaysonguillen.opticbubbles.ui.BoardExamScreen
+import dev.jaysonguillen.opticbubbles.ui.BoardExamsScreen
+import dev.jaysonguillen.opticbubbles.ui.BoardPresetEditorScreen
+import dev.jaysonguillen.opticbubbles.ui.BoardPresetsScreen
+import dev.jaysonguillen.opticbubbles.ui.BoardSetupScreen
+import dev.jaysonguillen.opticbubbles.ui.ClassScreen
 import dev.jaysonguillen.opticbubbles.ui.DataScreen
 import dev.jaysonguillen.opticbubbles.ui.DataTransfer
-import dev.jaysonguillen.opticbubbles.ui.NoDataTransfer
-import dev.jaysonguillen.opticbubbles.ui.NameSheetDialog
+import dev.jaysonguillen.opticbubbles.ui.ExamineeScreen
 import dev.jaysonguillen.opticbubbles.ui.GeneratorScreen
-import dev.jaysonguillen.opticbubbles.ui.ScannerRequest
+import dev.jaysonguillen.opticbubbles.ui.KeyEditorScreen
+import dev.jaysonguillen.opticbubbles.ui.LocalPassingMark
+import dev.jaysonguillen.opticbubbles.ui.LocalSheetHeader
+import dev.jaysonguillen.opticbubbles.ui.NameSheetDialog
 import dev.jaysonguillen.opticbubbles.ui.ResultAnnotator
 import dev.jaysonguillen.opticbubbles.ui.ResultImageScreen
 import dev.jaysonguillen.opticbubbles.ui.ReviewScreen
 import dev.jaysonguillen.opticbubbles.ui.ScanCapture
 import dev.jaysonguillen.opticbubbles.ui.ScanSetupScreen
+import dev.jaysonguillen.opticbubbles.ui.ScannerRequest
 import dev.jaysonguillen.opticbubbles.ui.ScannerScreen
+import dev.jaysonguillen.opticbubbles.ui.SheetExporter
 import dev.jaysonguillen.opticbubbles.ui.SheetPreviewScreen
 import dev.jaysonguillen.opticbubbles.ui.SheetPreviewer
-import dev.jaysonguillen.opticbubbles.ui.KeyEditorScreen
-import dev.jaysonguillen.opticbubbles.ui.SheetExporter
-import dev.jaysonguillen.opticbubbles.ui.ClassScreen
-import dev.jaysonguillen.opticbubbles.ui.BoardPresetEditorScreen
-import dev.jaysonguillen.opticbubbles.ui.BoardPresetsScreen
-import dev.jaysonguillen.opticbubbles.ui.ExamineeScreen
-import dev.jaysonguillen.opticbubbles.ui.BoardExamScreen
-import dev.jaysonguillen.opticbubbles.ui.BoardSetupScreen
-import dev.jaysonguillen.opticbubbles.ui.BoardExamsScreen
+import dev.jaysonguillen.opticbubbles.ui.SheetSettingsScreen
+import dev.jaysonguillen.opticbubbles.ui.StudentScreen
 import dev.jaysonguillen.opticbubbles.ui.SubjectScreen
 import dev.jaysonguillen.opticbubbles.ui.SubjectsScreen
+import dev.jaysonguillen.opticbubbles.ui.theme.OpticTheme
+import kotlinx.coroutines.flow.first
 
-private sealed interface Screen {
-    data object Subjects : Screen
-    data object Generator : Screen
-    data object Data : Screen
-    data object SheetSettings : Screen
-    data object BoardExams : Screen
-    data object BoardSetup : Screen
-    data object BoardPresets : Screen
-    data class BoardPresetEditor(val id: Long?) : Screen
-    data class BoardExam(val id: Long, val name: String) : Screen
-    data class Examinee(val subjectId: Long, val studentId: Long) : Screen
-    data class Student(val classId: Long, val studentId: Long, val name: String) : Screen
-    /** [classId] null analyses every class of the subject together. */
-    data class Analysis(val subjectId: Long, val classId: Long?, val keyId: Long) : Screen
-    data class Subject(val id: Long, val name: String) : Screen
-    data class Class(val subjectId: Long, val classId: Long, val subjectName: String, val className: String, val board: Boolean = false) : Screen
-    data class KeyEditor(val subjectId: Long, val keyId: Long?, val board: Boolean = false) : Screen
-    data class ScanSetup(val subjectId: Long, val classId: Long) : Screen
-    /** [studentId] null scans a whole class in a batch, to be named afterwards. */
-    data class Scan(val subjectId: Long, val classId: Long, val studentId: Long?, val keyId: Long) : Screen
-    data class Assign(val classId: Long, val keyId: Long?) : Screen
-    data class Review(val subjectId: Long, val classId: Long, val studentId: Long, val keyId: Long, val capture: ScanCapture) : Screen
-    data class ResultImage(val resultId: Long, val title: String, val shareName: String, val keyId: Long, val answers: String, val studentName: String?) : Screen
-    data class SheetPreview(val spec: SheetSpec, val fileName: String) : Screen
-}
+private const val SLIDE_MS = 280
+
+/** The camera is never cross-faded or slid: two preview surfaces at once would fight over it. */
+private fun AnimatedContentTransitionScope<NavBackStackEntry>.cameraInvolved() =
+    initialState.destination.hasRoute<ScanRoute>() || targetState.destination.hasRoute<ScanRoute>()
+
+/** The file name a shared result picture is given: the student, the key and the score, with anything odd turned into dashes. */
+private fun shareNameFor(studentName: String?, keyName: String?, score: Int, total: Int) =
+    "$studentName-$keyName-${score}of$total".replace(Regex("[^A-Za-z0-9]+"), "-").trim('-')
 
 @Composable
 fun App(
@@ -104,172 +113,230 @@ fun App(
     val passingMark by remember { repo.passingMark() }.collectAsState(DEFAULT_PASSING_MARK)
     val sheetHeader by remember { repo.sheetHeader() }.collectAsState(SheetHeader())
     OpticTheme {
-      CompositionLocalProvider(LocalPassingMark provides passingMark, LocalSheetHeader provides sheetHeader) {
-      Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        var stack by remember { mutableStateOf<List<Screen>>(listOf(Screen.Subjects)) }
-        // Live here so returning from the key editor or a scan lands on the same tab.
-        var subjectTab by remember { mutableStateOf(0) }
-        var classTab by remember { mutableStateOf(0) }
-        var boardTab by remember { mutableStateOf(0) }
-        var forward by remember { mutableStateOf(true) }
-        // One-line confirmation shown on the subject screen after something is saved.
-        var message by remember { mutableStateOf(startMessage) }
-        // Sheets saved in the current whole-class batch, and how many of them were left to name later.
-        var savedInBatch by remember { mutableStateOf(0) }
-        var unnamedInBatch by remember { mutableStateOf(0) }
-        fun push(s: Screen) { forward = true; stack = stack + s }
-        fun pop() { if (stack.size > 1) { forward = false; stack = stack.dropLast(1) } }
+        CompositionLocalProvider(LocalPassingMark provides passingMark, LocalSheetHeader provides sheetHeader) {
+            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                val navController = rememberNavController()
+                // Live here so returning from the key editor or a scan lands on the same tab.
+                var subjectTab by remember { mutableStateOf(0) }
+                var classTab by remember { mutableStateOf(0) }
+                var boardTab by remember { mutableStateOf(0) }
+                // One-line confirmation shown on the subject screen after something is saved.
+                var message by remember { mutableStateOf(startMessage) }
+                // Sheets saved in the current whole-class batch, and how many of them were left to name later.
+                var savedInBatch by remember { mutableStateOf(0) }
+                var unnamedInBatch by remember { mutableStateOf(0) }
+                // The scan being reviewed: its page pictures are too big to travel in a route.
+                var reviewCapture by remember { mutableStateOf<ScanCapture?>(null) }
 
-        BackHandler(enabled = stack.size > 1) { pop() }
+                fun push(route: Any) = navController.navigate(route)
+                fun pop() { if (navController.previousBackStackEntry != null) navController.popBackStack() }
 
-        AnimatedContent(
-            targetState = stack.last(),
-            transitionSpec = {
-                // The camera is never cross-faded: two preview surfaces at once would fight over it.
-                if (initialState is Screen.Scan || targetState is Screen.Scan) {
-                    EnterTransition.None togetherWith ExitTransition.None
-                } else if (forward) {
-                    (slideInHorizontally(tween(280)) { it / 6 } + fadeIn(tween(280))) togetherWith
-                        (slideOutHorizontally(tween(280)) { -it / 10 } + fadeOut(tween(160)))
-                } else {
-                    (slideInHorizontally(tween(280)) { -it / 10 } + fadeIn(tween(280))) togetherWith
-                        (slideOutHorizontally(tween(280)) { it / 6 } + fadeOut(tween(160)))
+                /** Puts [route] where the screen on top is, so Back skips over the screen it replaced. */
+                fun replaceTop(route: Any) {
+                    val current = navController.currentBackStackEntry?.destination?.id
+                    navController.navigate(route) { if (current != null) popUpTo(current) { inclusive = true } }
                 }
-            },
-            label = "screen",
-        ) { screen ->
-        when (screen) {
-            Screen.Subjects -> SubjectsScreen(
-                repo,
-                onOpen = { subjectTab = 0; push(Screen.Subject(it.id, it.name)) },
-                onGenerator = { push(Screen.Generator) },
-                onData = { push(Screen.Data) },
-                onSheetSettings = { push(Screen.SheetSettings) },
-                onBoardExams = { push(Screen.BoardExams) },
-                backupOverdue = transfer.available && transfer.backupOverdue(),
-                message = message, onMessageShown = { message = null },
-            )
-            Screen.Data -> DataScreen(transfer, onBack = ::pop)
-            Screen.SheetSettings -> SheetSettingsScreen(repo, onBack = ::pop)
-            Screen.BoardExams -> BoardExamsScreen(repo, onOpen = { boardTab = 0; push(Screen.BoardExam(it.id, it.name)) }, onNew = { push(Screen.BoardSetup) }, onBack = ::pop)
-            Screen.BoardPresets -> BoardPresetsScreen(repo, onEdit = { push(Screen.BoardPresetEditor(it)) }, onBack = ::pop)
-            is Screen.BoardPresetEditor -> BoardPresetEditorScreen(repo, screen.id, onBack = ::pop)
-            Screen.BoardSetup -> BoardSetupScreen(
-                repo,
-                onManagePresets = { push(Screen.BoardPresets) },
-                // The new exam replaces the setup screen, so back from it returns to the list.
-                onCreated = { id, name -> boardTab = 1; forward = true; stack = stack.dropLast(1) + Screen.BoardExam(id, name) },
-                onBack = ::pop,
-            )
-            is Screen.BoardExam -> BoardExamScreen(
-                repo, screen.id, screen.name, boardTab, { boardTab = it },
-                onBack = ::pop,
-                onOpenBatch = { classTab = 0; push(Screen.Class(screen.id, it.id, screen.name, it.name, board = true)) },
-                onEditPart = { push(Screen.KeyEditor(screen.id, it, board = true)) },
-                onPreviewSheet = { push(Screen.SheetPreview(it.spec, it.name)) },
-                onOpenExaminee = { push(Screen.Examinee(screen.id, it.id)) },
-                transfer = transfer,
-            )
-            is Screen.Examinee -> ExamineeScreen(repo, screen.subjectId, screen.studentId, onBack = ::pop)
-            is Screen.Student -> StudentScreen(
-                repo, screen.classId, screen.studentId, screen.name,
-                onOpenResult = {
-                    val shareName = "${it.studentName}-${it.keyName}-${it.score}of${it.total}".replace(Regex("[^A-Za-z0-9]+"), "-").trim('-')
-                    push(Screen.ResultImage(it.id, "${it.studentName} · ${it.score}/${it.total}", shareName, it.keyId, it.answers, it.studentName))
-                },
-                onBack = ::pop,
-            )
-            is Screen.Analysis -> AnalysisScreen(repo, screen.subjectId, screen.classId, screen.keyId, onBack = ::pop)
-            Screen.Generator -> GeneratorScreen(exporter, onPreview = { spec, name -> push(Screen.SheetPreview(spec, name)) }, onSettings = { push(Screen.SheetSettings) }, onBack = ::pop)
-            is Screen.Subject -> SubjectScreen(
-                repo, screen.id, screen.name, subjectTab, { subjectTab = it },
-                onBack = ::pop,
-                onOpenClass = { classTab = 0; push(Screen.Class(screen.id, it.id, screen.name, it.name)) },
-                onEditKey = { push(Screen.KeyEditor(screen.id, it)) },
-                onPreviewSheet = { push(Screen.SheetPreview(it.spec, it.name)) },
-                message = message, onMessageShown = { message = null },
-            )
-            is Screen.Class -> ClassScreen(
-                repo, screen.subjectId, screen.classId, screen.subjectName, screen.className, classTab, { classTab = it },
-                onBack = ::pop,
-                onScan = { push(Screen.ScanSetup(screen.subjectId, screen.classId)) },
-                message = message, onMessageShown = { message = null },
-                onAssign = { push(Screen.Assign(screen.classId, it)) },
-                onAnalysis = { push(Screen.Analysis(screen.subjectId, screen.classId, it)) },
-                onOpenStudent = { if (screen.board) push(Screen.Examinee(screen.subjectId, it.id)) else push(Screen.Student(screen.classId, it.id, it.name)) },
-                transfer = transfer,
-                board = screen.board,
-                onOpenResult = {
-                    val shareName = "${it.studentName}-${it.keyName}-${it.score}of${it.total}".replace(Regex("[^A-Za-z0-9]+"), "-").trim('-')
-                    push(Screen.ResultImage(it.id, "${it.studentName} · ${it.score}/${it.total}", shareName, it.keyId, it.answers, it.studentName))
-                },
-            )
-            is Screen.KeyEditor -> KeyEditorScreen(
-                repo, screen.subjectId, screen.keyId, exporter, board = screen.board,
-                onPreview = { spec, name -> push(Screen.SheetPreview(spec, name)) },
-                onClose = ::pop,
-            )
-            is Screen.SheetPreview -> SheetPreviewScreen(screen.spec, screen.fileName, previewer, exporter, onBack = ::pop)
-            is Screen.ScanSetup -> ScanSetupScreen(
-                repo, screen.subjectId, screen.classId,
-                onStart = { student, key -> savedInBatch = 0; unnamedInBatch = 0; push(Screen.Scan(screen.subjectId, screen.classId, student, key)) },
-                onBack = ::pop,
-            )
-            is Screen.Scan -> {
-                val key by produceState<AnswerKey?>(null, screen.keyId) { value = repo.key(screen.keyId).first() }
-                val subjectKeys by produceState<List<AnswerKey>>(emptyList(), screen.subjectId) { value = repo.keys(screen.subjectId).first() }
-                key?.let { k ->
-                    val student = screen.studentId
-                    scanner(
-                        ScannerRequest(
-                            key = k,
-                            keys = subjectKeys,
-                            onUseKey = { other -> stack = stack.dropLast(1) + Screen.Scan(screen.subjectId, screen.classId, screen.studentId, other.id) },
-                            batch = student == null,
-                            onCapture = { capture ->
-                                if (student != null) stack = stack.dropLast(1) + Screen.Review(screen.subjectId, screen.classId, student, screen.keyId, capture)
+
+                /** Back to the class screen, closing whatever was opened on top of it. */
+                fun backToClass() { navController.popBackStack<ClassRoute>(inclusive = false) }
+
+                NavHost(
+                    navController,
+                    startDestination = SubjectsRoute,
+                    enterTransition = { if (cameraInvolved()) EnterTransition.None else slideInHorizontally(tween(SLIDE_MS)) { it / 6 } + fadeIn(tween(SLIDE_MS)) },
+                    exitTransition = { if (cameraInvolved()) ExitTransition.None else slideOutHorizontally(tween(SLIDE_MS)) { -it / 10 } + fadeOut(tween(160)) },
+                    popEnterTransition = { if (cameraInvolved()) EnterTransition.None else slideInHorizontally(tween(SLIDE_MS)) { -it / 10 } + fadeIn(tween(SLIDE_MS)) },
+                    popExitTransition = { if (cameraInvolved()) ExitTransition.None else slideOutHorizontally(tween(SLIDE_MS)) { it / 6 } + fadeOut(tween(160)) },
+                ) {
+                    composable<SubjectsRoute> {
+                        SubjectsScreen(
+                            repo,
+                            onOpen = { subjectTab = 0; push(SubjectRoute(it.id, it.name)) },
+                            onGenerator = { push(GeneratorRoute) },
+                            onData = { push(DataRoute) },
+                            onSheetSettings = { push(SheetSettingsRoute) },
+                            onBoardExams = { push(BoardExamsRoute) },
+                            backupOverdue = transfer.available && transfer.backupOverdue(),
+                            message = message, onMessageShown = { message = null },
+                        )
+                    }
+                    composable<DataRoute> { DataScreen(transfer, onBack = ::pop) }
+                    composable<SheetSettingsRoute> { SheetSettingsScreen(repo, onBack = ::pop) }
+                    composable<BoardExamsRoute> {
+                        BoardExamsScreen(repo, onOpen = { boardTab = 0; push(BoardExamRoute(it.id, it.name)) }, onNew = { push(BoardSetupRoute) }, onBack = ::pop)
+                    }
+                    composable<BoardPresetsRoute> {
+                        BoardPresetsScreen(repo, onEdit = { push(BoardPresetEditorRoute(it)) }, onBack = ::pop)
+                    }
+                    composable<BoardPresetEditorRoute> { entry ->
+                        BoardPresetEditorScreen(repo, entry.toRoute<BoardPresetEditorRoute>().id, onBack = ::pop)
+                    }
+                    composable<BoardSetupRoute> {
+                        BoardSetupScreen(
+                            repo,
+                            onManagePresets = { push(BoardPresetsRoute) },
+                            // The new exam replaces the setup screen, so back from it returns to the list.
+                            onCreated = { id, name ->
+                                boardTab = 1
+                                navController.navigate(BoardExamRoute(id, name)) { popUpTo<BoardSetupRoute> { inclusive = true } }
                             },
-                            naming = { capture, scanNo, onChosen, onRescan ->
-                                NameSheetDialog(repo, screen.classId, k, capture, scanNo, onChosen, onRescan)
+                            onBack = ::pop,
+                        )
+                    }
+                    composable<BoardExamRoute> { entry ->
+                        val route = entry.toRoute<BoardExamRoute>()
+                        BoardExamScreen(
+                            repo, route.id, route.name, boardTab, { boardTab = it },
+                            onBack = ::pop,
+                            onOpenBatch = { classTab = 0; push(ClassRoute(route.id, it.id, route.name, it.name, board = true)) },
+                            onEditPart = { push(KeyEditorRoute(route.id, it, board = true)) },
+                            onPreviewSheet = { push(SheetPreviewRoute(it.spec.questions, it.spec.choices, it.name)) },
+                            onOpenExaminee = { push(ExamineeRoute(route.id, it.id)) },
+                            transfer = transfer,
+                        )
+                    }
+                    composable<ExamineeRoute> { entry ->
+                        val route = entry.toRoute<ExamineeRoute>()
+                        ExamineeScreen(repo, route.subjectId, route.studentId, onBack = ::pop)
+                    }
+                    composable<StudentRoute> { entry ->
+                        val route = entry.toRoute<StudentRoute>()
+                        StudentScreen(
+                            repo, route.classId, route.studentId, route.name,
+                            onOpenResult = {
+                                push(ResultImageRoute(it.id, "${it.studentName} · ${it.score}/${it.total}", shareNameFor(it.studentName, it.keyName, it.score, it.total), it.keyId, it.answers, it.studentName))
                             },
-                            onSaveSheet = { capture, scanNo, studentId ->
-                                // A sheet that can't be drawn on still saves its score.
-                                val image = runCatching { annotator.annotate(k, capture.answers, capture.pages, capture.doubtful) }.getOrNull()
-                                repo.saveResult(screen.classId, studentId, k, capture.answers, image, capture.nameImage, scanNo)
-                                savedInBatch += 1
-                                if (studentId == null) unnamedInBatch += 1
+                            onBack = ::pop,
+                        )
+                    }
+                    composable<AnalysisRoute> { entry ->
+                        val route = entry.toRoute<AnalysisRoute>()
+                        AnalysisScreen(repo, route.subjectId, route.classId, route.keyId, onBack = ::pop)
+                    }
+                    composable<GeneratorRoute> {
+                        GeneratorScreen(exporter, onPreview = { spec, name -> push(SheetPreviewRoute(spec.questions, spec.choices, name)) }, onSettings = { push(SheetSettingsRoute) }, onBack = ::pop)
+                    }
+                    composable<SubjectRoute> { entry ->
+                        val route = entry.toRoute<SubjectRoute>()
+                        SubjectScreen(
+                            repo, route.id, route.name, subjectTab, { subjectTab = it },
+                            onBack = ::pop,
+                            onOpenClass = { classTab = 0; push(ClassRoute(route.id, it.id, route.name, it.name)) },
+                            onEditKey = { push(KeyEditorRoute(route.id, it)) },
+                            onPreviewSheet = { push(SheetPreviewRoute(it.spec.questions, it.spec.choices, it.name)) },
+                            message = message, onMessageShown = { message = null },
+                        )
+                    }
+                    composable<ClassRoute> { entry ->
+                        val route = entry.toRoute<ClassRoute>()
+                        ClassScreen(
+                            repo, route.subjectId, route.classId, route.subjectName, route.className, classTab, { classTab = it },
+                            onBack = ::pop,
+                            onScan = { push(ScanSetupRoute(route.subjectId, route.classId)) },
+                            message = message, onMessageShown = { message = null },
+                            onAssign = { push(AssignRoute(route.classId, it)) },
+                            onAnalysis = { push(AnalysisRoute(route.subjectId, route.classId, it)) },
+                            onOpenStudent = { if (route.board) push(ExamineeRoute(route.subjectId, it.id)) else push(StudentRoute(route.classId, it.id, it.name)) },
+                            transfer = transfer,
+                            board = route.board,
+                            onOpenResult = {
+                                push(ResultImageRoute(it.id, "${it.studentName} · ${it.score}/${it.total}", shareNameFor(it.studentName, it.keyName, it.score, it.total), it.keyId, it.answers, it.studentName))
                             },
-                            // Back and done both land on the subject. Sheets left to name later go to the naming screen first.
-                            onFinish = {
-                                classTab = 1
-                                val keep = stack.dropLastWhile { it !is Screen.Class }
-                                if (unnamedInBatch > 0) {
-                                    stack = keep + Screen.Assign(screen.classId, screen.keyId)
-                                } else {
-                                    message = "$savedInBatch score${if (savedInBatch == 1) "" else "s"} saved"
-                                    stack = keep
-                                }
-                            },
+                        )
+                    }
+                    composable<KeyEditorRoute> { entry ->
+                        val route = entry.toRoute<KeyEditorRoute>()
+                        KeyEditorScreen(
+                            repo, route.subjectId, route.keyId, exporter, board = route.board,
+                            onPreview = { spec, name -> push(SheetPreviewRoute(spec.questions, spec.choices, name)) },
                             onClose = ::pop,
-                        ),
-                    )
+                        )
+                    }
+                    composable<SheetPreviewRoute> { entry ->
+                        val route = entry.toRoute<SheetPreviewRoute>()
+                        SheetPreviewScreen(SheetSpec(route.questions, route.choices), route.fileName, previewer, exporter, onBack = ::pop)
+                    }
+                    composable<ScanSetupRoute> { entry ->
+                        val route = entry.toRoute<ScanSetupRoute>()
+                        ScanSetupScreen(
+                            repo, route.subjectId, route.classId,
+                            onStart = { student, key -> savedInBatch = 0; unnamedInBatch = 0; push(ScanRoute(route.subjectId, route.classId, student, key)) },
+                            onBack = ::pop,
+                        )
+                    }
+                    composable<ScanRoute> { entry ->
+                        val route = entry.toRoute<ScanRoute>()
+                        val key by produceState<AnswerKey?>(null, route.keyId) { value = repo.key(route.keyId).first() }
+                        val subjectKeys by produceState<List<AnswerKey>>(emptyList(), route.subjectId) { value = repo.keys(route.subjectId).first() }
+                        key?.let { k ->
+                            val student = route.studentId
+                            scanner(
+                                ScannerRequest(
+                                    key = k,
+                                    keys = subjectKeys,
+                                    onUseKey = { other -> replaceTop(ScanRoute(route.subjectId, route.classId, route.studentId, other.id)) },
+                                    batch = student == null,
+                                    onCapture = { capture ->
+                                        if (student != null) {
+                                            reviewCapture = capture
+                                            replaceTop(ReviewRoute(route.subjectId, route.classId, student, route.keyId))
+                                        }
+                                    },
+                                    naming = { capture, scanNo, onChosen, onRescan ->
+                                        NameSheetDialog(repo, route.classId, k, capture, scanNo, onChosen, onRescan)
+                                    },
+                                    onSaveSheet = { capture, scanNo, studentId ->
+                                        // A sheet that can't be drawn on still saves its score.
+                                        val image = runCatching { annotator.annotate(k, capture.answers, capture.pages, capture.doubtful) }.getOrNull()
+                                        repo.saveResult(route.classId, studentId, k, capture.answers, image, capture.nameImage, scanNo)
+                                        savedInBatch += 1
+                                        if (studentId == null) unnamedInBatch += 1
+                                    },
+                                    // Back and done both land on the subject. Sheets left to name later go to the naming screen first.
+                                    onFinish = {
+                                        classTab = 1
+                                        backToClass()
+                                        if (unnamedInBatch > 0) {
+                                            push(AssignRoute(route.classId, route.keyId))
+                                        } else {
+                                            message = "$savedInBatch score${if (savedInBatch == 1) "" else "s"} saved"
+                                        }
+                                    },
+                                    onClose = ::pop,
+                                ),
+                            )
+                        }
+                    }
+                    composable<AssignRoute> { entry ->
+                        val route = entry.toRoute<AssignRoute>()
+                        AssignScreen(repo, route.classId, route.keyId, onDone = { classTab = 1; pop() })
+                    }
+                    composable<ResultImageRoute> { entry ->
+                        val route = entry.toRoute<ResultImageRoute>()
+                        ResultImageScreen(repo, route.resultId, route.title, route.shareName, route.keyId, route.answers, route.studentName, transfer, onBack = ::pop)
+                    }
+                    composable<ReviewRoute> { entry ->
+                        val route = entry.toRoute<ReviewRoute>()
+                        val capture = reviewCapture
+                        // The scan lives only in memory, so a review that has lost it has nothing to show and goes back.
+                        if (capture == null) {
+                            LaunchedEffect(Unit) { pop() }
+                        } else {
+                            ReviewScreen(
+                                repo, route.classId, route.studentId, route.keyId, capture, annotator,
+                                onSaved = {
+                                    message = "Score saved"
+                                    classTab = 1
+                                    reviewCapture = null
+                                    backToClass()
+                                },
+                                onRescan = { replaceTop(ScanRoute(route.subjectId, route.classId, route.studentId, route.keyId)) },
+                                onBack = ::pop,
+                            )
+                        }
+                    }
                 }
             }
-            is Screen.Assign -> AssignScreen(repo, screen.classId, screen.keyId, onDone = { classTab = 1; pop() })
-            is Screen.ResultImage -> ResultImageScreen(repo, screen.resultId, screen.title, screen.shareName, screen.keyId, screen.answers, screen.studentName, transfer, onBack = ::pop)
-            is Screen.Review -> ReviewScreen(
-                repo, screen.classId, screen.studentId, screen.keyId, screen.capture, annotator,
-                onSaved = {
-                    message = "Score saved"
-                    classTab = 1
-                    stack = stack.dropLastWhile { it !is Screen.Class }
-                },
-                onRescan = { stack = stack.dropLast(1) + Screen.Scan(screen.subjectId, screen.classId, screen.studentId, screen.keyId) },
-                onBack = ::pop,
-            )
         }
-        }
-      }
-      }
     }
 }

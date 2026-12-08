@@ -5,6 +5,7 @@ plugins {
     alias(libs.plugins.androidMultiplatformLibrary)
     alias(libs.plugins.composeMultiplatform)
     alias(libs.plugins.composeCompiler)
+    alias(libs.plugins.kotlinSerialization)
 }
 
 kotlin {
@@ -62,6 +63,8 @@ kotlin {
             api(project(":core:sheet"))
             api(libs.koin.core)
             api(libs.koin.compose)
+            implementation(libs.androidx.navigation.compose)
+            implementation(libs.kotlinx.serialization.json)
             api(project(":core:data"))
             api(project(":core:scan"))
             api(project(":core:ui"))
