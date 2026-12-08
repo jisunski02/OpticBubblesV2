@@ -1,6 +1,7 @@
 package dev.jaysonguillen.opticbubbles.di
 
 import dev.jaysonguillen.opticbubbles.data.Repository
+import dev.jaysonguillen.opticbubbles.network.SessionManager
 import dev.jaysonguillen.opticbubbles.ui.DataTransfer
 import dev.jaysonguillen.opticbubbles.ui.ResultAnnotator
 import dev.jaysonguillen.opticbubbles.ui.ScannerScreen
@@ -26,6 +27,8 @@ fun platformModule(
     scanner: ScannerScreen,
     annotator: ResultAnnotator,
     transfer: DataTransfer,
+    /** The sign-in to the school's server. Made once by the app shell, so a restore that rebuilds the UI doesn't sign anyone out. */
+    session: SessionManager,
 ) = module {
     factory { repository() }
     single<SheetExporter> { exporter }
@@ -33,4 +36,5 @@ fun platformModule(
     single<ScannerScreen>(ScannerQualifier) { scanner }
     single<ResultAnnotator> { annotator }
     single<DataTransfer> { transfer }
+    single<SessionManager> { session }
 }

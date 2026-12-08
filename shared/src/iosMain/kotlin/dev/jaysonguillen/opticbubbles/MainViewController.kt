@@ -2,7 +2,13 @@
 
 package dev.jaysonguillen.opticbubbles
 
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import dev.jaysonguillen.opticbubbles.network.DeviceInfo
+import dev.jaysonguillen.opticbubbles.network.KeychainSecretStorage
+import dev.jaysonguillen.opticbubbles.network.SecureSessionStore
+import dev.jaysonguillen.opticbubbles.network.SessionManager
+import dev.jaysonguillen.opticbubbles.network.defaultHttpEngine
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,6 +51,10 @@ fun MainViewController() = ComposeUIViewController {
         )
     }
 
+    val session = remember {
+        SessionManager(defaultHttpEngine(), SecureSessionStore(KeychainSecretStorage()), DeviceInfo("ios", platform.UIKit.UIDevice.currentDevice.model, "1.0"))
+    }
+    LaunchedEffect(Unit) { session.restore() }
     key(generation) {
         AppKoin(
             platformModule(
@@ -54,6 +64,7 @@ fun MainViewController() = ComposeUIViewController {
                 scanner = { request -> IosScannerScreen(request) },
                 annotator = IosResultAnnotator,
                 transfer = transfer,
+                session = session,
             ),
         ) {
             App(startMessage = notice)

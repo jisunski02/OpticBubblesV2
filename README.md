@@ -4,7 +4,7 @@ A teacher's app that generates bubble answer sheets (PDF), scans filled-in sheet
 
 Built with Kotlin Multiplatform and Compose Multiplatform. It runs on **Android**, **iOS** and **desktop** (Windows, macOS, Linux). On a phone you scan with the camera; on desktop there is no camera, you choose picture files of the sheets.
 
-Today every device keeps its own data in a local SQLite database. A server (a separate, private repository) is being built to share data between devices, with schools, roles, an audit log and a web page for students; the apps have the network layer for it (`:core:network`) but no screens use it yet, and everything still works offline without signing in.
+Today every device keeps its own data in a local SQLite database. A server (a separate, private repository) is being built to share data between devices, with schools, roles, an audit log and a web page for students; the apps can sign in to it (**School account**, the person icon on the subjects screen) and show who you are and what your school allows. Signing in is optional: nothing else uses the server yet and everything works offline without it.
 
 ## Architecture
 
@@ -15,7 +15,7 @@ The code is split into modules (package names are the same across them, so impor
 | Module | What it holds |
 |---|---|
 | `:shared` | The composition root: `App.kt` (Navigation Compose with type-safe routes), platform wiring, the iOS scanner screens |
-| `:feature:subjects`, `:feature:board`, `:feature:scan`, `:feature:generator`, `:feature:data` | The screens, grouped by what they do |
+| `:feature:subjects`, `:feature:board`, `:feature:scan`, `:feature:generator`, `:feature:data`, `:feature:account` | The screens, grouped by what they do |
 | `:core:ui` | Theme, shared Compose components, dialogs, motion, `DesktopFiles` |
 | `:core:scan` | The pure-Kotlin sheet reader, answer reader and stabilizer |
 | `:core:data` | The SQLDelight database, `Repository`, scoring and grading, CSV, the platform database drivers |
@@ -34,7 +34,7 @@ A sheet's layout drives both PDF generation and reading. The reader finds the fo
 
 ## Running the apps
 
-- **Android:** `./gradlew :androidApp:assembleDebug`
+- **Android:** `./gradlew :androidApp:assembleDebug`. Debug builds may talk plain `http://` to `localhost` / `10.0.2.2` (the emulator's name for your computer); release builds need `https://`.
 - **iOS:** open [`iosApp/`](./iosApp) in Xcode and run it there.
 - **Desktop:** `./gradlew :desktopApp:run`. Packages: `packageDmg` / `packageDeb` build on macOS / Linux; the Windows `.msi` (`packageMsi`) has to be built on Windows.
 

@@ -56,6 +56,7 @@ kotlin {
             implementation(libs.kotlinx.coroutines.test)
         }
         getByName("androidHostTest").dependencies {
+            implementation(libs.ktor.client.mock)
             implementation(libs.sqldelight.jvmDriver)
             implementation(libs.kotlinx.coroutines.test)
         }
@@ -73,6 +74,8 @@ kotlin {
             api(project(":feature:scan"))
             api(project(":feature:generator"))
             api(project(":feature:data"))
+            api(project(":feature:account"))
+            api(project(":core:network"))
             implementation(libs.compose.runtime)
             implementation(libs.compose.foundation)
             implementation(libs.compose.material3)
@@ -88,6 +91,7 @@ kotlin {
                 @OptIn(org.jetbrains.compose.ExperimentalComposeLibrary::class)
                 implementation(compose.uiTest)
                 implementation(compose.desktop.currentOs)
+                implementation(libs.ktor.client.mock)
             }
         }
         commonTest.dependencies {
