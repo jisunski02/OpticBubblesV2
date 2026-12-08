@@ -1,0 +1,20 @@
+-- v12 -> v13: what came from the school's server. A row downloaded from it is remembered here by the server's id, so the next download updates it
+-- instead of making a copy. Rows made on the device have no entry and are never touched by a download. Deleting the local row deletes its entry.
+CREATE TABLE remoteSubject (
+    remoteId TEXT NOT NULL PRIMARY KEY,
+    subjectId INTEGER NOT NULL UNIQUE REFERENCES subject(id) ON DELETE CASCADE
+);
+CREATE TABLE remoteClass (
+    remoteId TEXT NOT NULL PRIMARY KEY,
+    classId INTEGER NOT NULL UNIQUE REFERENCES classGroup(id) ON DELETE CASCADE
+);
+CREATE TABLE remoteStudent (
+    remoteId TEXT NOT NULL,
+    classId INTEGER NOT NULL REFERENCES classGroup(id) ON DELETE CASCADE,
+    studentId INTEGER NOT NULL UNIQUE REFERENCES student(id) ON DELETE CASCADE,
+    PRIMARY KEY (remoteId, classId)
+);
+CREATE TABLE remoteKey (
+    remoteId TEXT NOT NULL PRIMARY KEY,
+    keyId INTEGER NOT NULL UNIQUE REFERENCES answerKey(id) ON DELETE CASCADE
+);

@@ -96,6 +96,26 @@ CREATE TABLE setting (
     value TEXT NOT NULL
 );
 
+-- What came from the school's server, by the server's id (see 12.sqm).
+CREATE TABLE remoteSubject (
+    remoteId TEXT NOT NULL PRIMARY KEY,
+    subjectId INTEGER NOT NULL UNIQUE REFERENCES subject(id) ON DELETE CASCADE
+);
+CREATE TABLE remoteClass (
+    remoteId TEXT NOT NULL PRIMARY KEY,
+    classId INTEGER NOT NULL UNIQUE REFERENCES classGroup(id) ON DELETE CASCADE
+);
+CREATE TABLE remoteStudent (
+    remoteId TEXT NOT NULL,
+    classId INTEGER NOT NULL REFERENCES classGroup(id) ON DELETE CASCADE,
+    studentId INTEGER NOT NULL UNIQUE REFERENCES student(id) ON DELETE CASCADE,
+    PRIMARY KEY (remoteId, classId)
+);
+CREATE TABLE remoteKey (
+    remoteId TEXT NOT NULL PRIMARY KEY,
+    keyId INTEGER NOT NULL UNIQUE REFERENCES answerKey(id) ON DELETE CASCADE
+);
+
 CREATE INDEX preset_part ON boardPresetPart(presetId);
 CREATE INDEX class_subject ON classGroup(subjectId);
 CREATE INDEX student_class ON student(classId);
@@ -305,3 +325,27 @@ DELETE FROM boardPresetPart WHERE presetId = ?;
 
 nextBoardPresetPosition:
 SELECT COALESCE(MAX(position), -1) + 1 FROM boardPreset;
+
+selectSubjectByRemote:
+SELECT subjectId FROM remoteSubject WHERE remoteId = ?;
+
+insertRemoteSubject:
+INSERT INTO remoteSubject(remoteId, subjectId) VALUES (?, ?);
+
+selectClassByRemote:
+SELECT classId FROM remoteClass WHERE remoteId = ?;
+
+insertRemoteClass:
+INSERT INTO remoteClass(remoteId, classId) VALUES (?, ?);
+
+selectStudentByRemote:
+SELECT studentId FROM remoteStudent WHERE remoteId = ? AND classId = ?;
+
+insertRemoteStudent:
+INSERT INTO remoteStudent(remoteId, classId, studentId) VALUES (?, ?, ?);
+
+selectKeyByRemote:
+SELECT keyId FROM remoteKey WHERE remoteId = ?;
+
+insertRemoteKey:
+INSERT INTO remoteKey(remoteId, keyId) VALUES (?, ?);

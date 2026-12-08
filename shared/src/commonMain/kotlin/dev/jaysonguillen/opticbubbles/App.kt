@@ -194,7 +194,7 @@ fun App(
                         )
                     }
                     composable<DataRoute> { DataScreen(transfer, onBack = ::pop) }
-                    composable<AccountRoute> { AccountScreen(session, onBack = ::pop) }
+                    composable<AccountRoute> { AccountScreen(session, repo, onBack = ::pop) }
                     composable<SheetSettingsRoute> { SheetSettingsScreen(repo, onBack = ::pop) }
                     composable<BoardExamsRoute> {
                         BoardExamsScreen(repo, onOpen = { boardTab = 0; push(BoardExamRoute(it.id, it.name)) }, onNew = { push(BoardSetupRoute) }, onBack = ::pop)

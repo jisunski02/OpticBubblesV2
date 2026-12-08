@@ -31,6 +31,9 @@ private const val HEADER_SCORE = "sheet.showScore"
 private const val HEADER_GUIDE = "sheet.showGuide"
 private const val HEADER_LETTERS = "sheet.showLetters"
 
+/** A row put in from the server: its local id, and whether it was new here. */
+class Downloaded(val id: Long, val created: Boolean)
+
 class Repository(db: OpticBubblesDb, private val now: () -> Long) {
     private val q = db.schemaQueries
     private val tx = db
@@ -113,6 +116,58 @@ class Repository(db: OpticBubblesDb, private val now: () -> Long) {
     }
 
     fun setStudentSort(sort: StudentSort) = q.upsertSetting(STUDENT_SORT_KEY, sort.storedAs)
+
+    // ---- Rows downloaded from the school's server ------------------------------------------------------------------------
+    // Each is remembered by the server's id, so downloading again updates it instead of copying it. Rows made on this device are never touched.
+
+    /** Puts a subject from the server in, or updates the one it already made. */
+    fun saveDownloadedSubject(remoteId: String, name: String, passingMark: Int?): Downloaded {
+        val existing = q.selectSubjectByRemote(remoteId).executeAsOneOrNull()
+        if (existing != null) {
+            q.updateSubject(name.trim(), "", existing)
+            q.updateSubjectPassingMark(passingMark?.coerceIn(1, 100)?.toLong(), existing)
+            return Downloaded(existing, created = false)
+        }
+        val id = addSubject(name)
+        setSubjectPassingMark(id, passingMark)
+        q.insertRemoteSubject(remoteId, id)
+        return Downloaded(id, created = true)
+    }
+
+    fun saveDownloadedClass(remoteId: String, subjectId: Long, name: String): Downloaded {
+        val existing = q.selectClassByRemote(remoteId).executeAsOneOrNull()
+        if (existing != null) {
+            q.renameClass(name.trim(), existing)
+            return Downloaded(existing, created = false)
+        }
+        val id = addClass(subjectId, name)
+        q.insertRemoteClass(remoteId, id)
+        return Downloaded(id, created = true)
+    }
+
+    fun saveDownloadedStudent(remoteId: String, classId: Long, name: String): Downloaded {
+        val existing = q.selectStudentByRemote(remoteId, classId).executeAsOneOrNull()
+        if (existing != null) {
+            renameStudent(existing, name)
+            return Downloaded(existing, created = false)
+        }
+        val id = addStudent(classId, name)
+        q.insertRemoteStudent(remoteId, classId, id)
+        return Downloaded(id, created = true)
+    }
+
+    fun saveDownloadedKey(
+        remoteId: String, subjectId: Long, name: String, spec: SheetSpec, answers: String, alsoAccept: String, maxCorrect: Int, passingMark: Int?,
+    ): Downloaded {
+        val existing = q.selectKeyByRemote(remoteId).executeAsOneOrNull()
+        if (existing != null) {
+            updateKey(existing, name, spec, answers, alsoAccept, maxCorrect, passingMark)
+            return Downloaded(existing, created = false)
+        }
+        val id = addKey(subjectId, name, spec, answers, alsoAccept, maxCorrect, passingMark)
+        q.insertRemoteKey(remoteId, id)
+        return Downloaded(id, created = true)
+    }
 
     private fun subjectOf(classId: Long): Long =
         q.selectClass(classId) { _, subjectId, _, _ -> subjectId }.executeAsOneOrNull() ?: error("no class $classId")

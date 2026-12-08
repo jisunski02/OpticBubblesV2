@@ -26,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import dev.jaysonguillen.opticbubbles.data.Repository
 import dev.jaysonguillen.opticbubbles.network.Account
 import dev.jaysonguillen.opticbubbles.network.SessionManager
 import dev.jaysonguillen.opticbubbles.network.SessionState
@@ -34,7 +35,7 @@ import kotlinx.coroutines.launch
 
 /** Signing in to the school's server, and once signed in, who you are and what you may do. Signing in is optional: the app works without it. */
 @Composable
-fun AccountScreen(session: SessionManager, onBack: () -> Unit) {
+fun AccountScreen(session: SessionManager, repository: Repository, onBack: () -> Unit) {
     val state by session.state.collectAsState()
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -46,7 +47,7 @@ fun AccountScreen(session: SessionManager, onBack: () -> Unit) {
         ) {
             when (val current = state) {
                 is SessionState.SignedOut -> SignInForm(session, signedOutNotice(current.reason))
-                is SessionState.SignedIn -> SignedInCard(session, current)
+                is SessionState.SignedIn -> SignedInCard(session, repository, current)
             }
         }
     }
@@ -99,7 +100,7 @@ private fun SignInForm(session: SessionManager, notice: String?) {
 }
 
 @Composable
-private fun SignedInCard(session: SessionManager, state: SessionState.SignedIn) {
+private fun SignedInCard(session: SessionManager, repository: Repository, state: SessionState.SignedIn) {
     val account: Account = state.account
     var working by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
@@ -133,6 +134,7 @@ private fun SignedInCard(session: SessionManager, state: SessionState.SignedIn) 
             }
         }
     }
+    DownloadCard(session, repository, enabled = !state.offline)
     problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     OutlinedButton(
         onClick = {
@@ -154,4 +156,44 @@ private fun SignedInCard(session: SessionManager, state: SessionState.SignedIn) 
         modifier = Modifier.fillMaxWidth().height(48.dp),
     ) { Text("Refresh") }
     Button(onClick = { scope.launch { session.signOut() } }, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("Sign out") }
+}
+
+/** Brings the teacher's classes, students and answer keys from the school onto this device. */
+@Composable
+private fun DownloadCard(session: SessionManager, repository: Repository, enabled: Boolean) {
+    var working by remember { mutableStateOf(false) }
+    var report by remember { mutableStateOf<String?>(null) }
+    var failed by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    AppCard {
+        Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Your school's classes", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "Brings your subjects, this school year's classes with their students, and the approved answer keys onto this device. It only adds and updates; nothing you made here is changed or removed.",
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            report?.let { Text(it, color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium) }
+            Button(
+                onClick = {
+                    working = true
+                    report = null
+                    scope.launch {
+                        try {
+                            report = SchoolDownload(session, repository).run().describe()
+                            failed = false
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (failure: Exception) {
+                            report = signInProblem(failure)
+                            failed = true
+                        } finally {
+                            working = false
+                        }
+                    }
+                },
+                enabled = enabled && !working,
+                modifier = Modifier.fillMaxWidth().height(48.dp),
+            ) { Text(if (working) "Downloading…" else "Download my classes") }
+        }
+    }
 }

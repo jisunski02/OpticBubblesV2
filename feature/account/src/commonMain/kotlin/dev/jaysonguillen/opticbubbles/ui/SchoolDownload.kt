@@ -1,0 +1,98 @@
+package dev.jaysonguillen.opticbubbles.ui
+
+import dev.jaysonguillen.opticbubbles.data.Downloaded
+import dev.jaysonguillen.opticbubbles.data.Repository
+import dev.jaysonguillen.opticbubbles.network.SessionManager
+import dev.jaysonguillen.opticbubbles.sheet.SheetSpec
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+
+@Serializable private data class YearsReply(@SerialName("school_years") val schoolYears: List<RemoteYear>)
+@Serializable private data class RemoteYear(val id: String, val label: String, @SerialName("is_current") val isCurrent: Boolean = false)
+@Serializable private data class SubjectsReply(val subjects: List<RemoteSubject>)
+@Serializable private data class RemoteSubject(val id: String, val name: String, @SerialName("passing_mark") val passingMark: Int? = null, val archived: Boolean = false)
+@Serializable private data class RemoteRef(val id: String, val name: String = "")
+@Serializable private data class ClassesReply(val classes: List<RemoteClass>)
+@Serializable private data class RemoteClass(val id: String, val name: String, val subject: RemoteRef, val archived: Boolean = false)
+@Serializable private data class StudentsReply(val students: List<RemoteStudent>)
+@Serializable private data class RemoteStudent(val id: String, val name: String, val archived: Boolean = false, val enrollment: String = "enrolled")
+@Serializable private data class KeysReply(val keys: List<RemoteKeyHeader>)
+@Serializable private data class RemoteKeyHeader(val id: String, val status: String, val archived: Boolean = false)
+@Serializable
+private data class RemoteKey(
+    val id: String, val name: String, val questions: Int, val choices: Int, @SerialName("max_correct") val maxCorrect: Int = 1,
+    @SerialName("passing_mark") val passingMark: Int? = null, val answers: String = "",
+    @SerialName("also_accept") val alsoAccept: List<String> = emptyList(),
+)
+
+/** How many of one kind of thing a download added and updated. */
+data class Counts(val added: Int = 0, val updated: Int = 0) {
+    internal fun with(saved: Downloaded) = if (saved.created) copy(added = added + 1) else copy(updated = updated + 1)
+}
+
+data class DownloadSummary(val subjects: Counts, val classes: Counts, val students: Counts, val keys: Counts, val hasCurrentYear: Boolean) {
+    val isEmpty: Boolean get() = listOf(subjects, classes, students, keys).all { it.added == 0 && it.updated == 0 }
+
+    /** One plain sentence for the screen. */
+    fun describe(): String = when {
+        !hasCurrentYear && subjects.added + subjects.updated == 0 -> "Your school has no classes for you yet."
+        isEmpty -> "Your school has nothing for you yet."
+        else -> {
+            val newThings = listOf("subject" to subjects.added, "class" to classes.added, "student" to students.added, "answer key" to keys.added)
+                .filter { it.second > 0 }.joinToString(", ") { (name, count) -> "$count ${if (count == 1) name else if (name == "class") "classes" else name + "s"}" }
+            if (newThings.isEmpty()) "Everything is up to date." else "Added $newThings."
+        }
+    }
+}
+
+/**
+ * Brings the teacher's subjects, this school year's classes with their students, and the approved answer keys from the school's server onto
+ * this device. It only adds and updates: nothing is deleted, and anything made on the device is left alone. Downloaded rows are remembered by
+ * the server's id, so doing it again updates them instead of copying them. A failure partway leaves what was already saved, and doing it again carries on.
+ */
+class SchoolDownload(private val session: SessionManager, private val repository: Repository) {
+    suspend fun run(): DownloadSummary {
+        var subjects = Counts()
+        var classes = Counts()
+        var students = Counts()
+        var keys = Counts()
+        val localSubjects = mutableMapOf<String, Long>()
+
+        for (subject in session.get("/v1/subjects", SubjectsReply.serializer()).subjects.filter { !it.archived }) {
+            val saved = repository.saveDownloadedSubject(subject.id, subject.name, subject.passingMark)
+            localSubjects[subject.id] = saved.id
+            subjects = subjects.with(saved)
+        }
+
+        val currentYear = session.get("/v1/school-years", YearsReply.serializer()).schoolYears.firstOrNull { it.isCurrent }
+        if (currentYear != null) {
+            val remoteClasses = session.get("/v1/classes?school_year=${currentYear.id}", ClassesReply.serializer()).classes.filter { !it.archived }
+            for (remoteClass in remoteClasses) {
+                val subjectId = localSubjects[remoteClass.subject.id] ?: continue
+                val savedClass = repository.saveDownloadedClass(remoteClass.id, subjectId, remoteClass.name)
+                classes = classes.with(savedClass)
+                val roster = session.get("/v1/classes/${remoteClass.id}/students", StudentsReply.serializer()).students
+                for (student in roster.filter { !it.archived && it.enrollment == "enrolled" }) {
+                    students = students.with(repository.saveDownloadedStudent(student.id, savedClass.id, student.name))
+                }
+            }
+        }
+
+        for ((remoteSubjectId, subjectId) in localSubjects) {
+            val headers = session.get("/v1/subjects/$remoteSubjectId/keys", KeysReply.serializer()).keys
+            for (header in headers.filter { !it.archived && it.status in USABLE_KEY_STATUSES }) {
+                val key = session.get("/v1/keys/${header.id}", RemoteKey.serializer())
+                val saved = repository.saveDownloadedKey(
+                    key.id, subjectId, key.name, SheetSpec(key.questions, key.choices), key.answers, key.alsoAccept.joinToString(","), key.maxCorrect, key.passingMark,
+                )
+                keys = keys.with(saved)
+            }
+        }
+        return DownloadSummary(subjects, classes, students, keys, hasCurrentYear = currentYear != null)
+    }
+
+    private companion object {
+        /** Drafts and keys waiting for approval aren't ready to score with. */
+        val USABLE_KEY_STATUSES = setOf("approved", "locked")
+    }
+}
