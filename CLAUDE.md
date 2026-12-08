@@ -40,7 +40,7 @@ Modules (package names are unchanged by the split, so imports didn't change; eve
 
 Dependency direction: `:shared` → `:feature:*` → `:core:ui` → `:core:data` → `:core:sheet`; `:feature:scan` also uses `:core:scan`. Run a module's tests with e.g. `./gradlew :core:data:testAndroidHostTest`.
 
-**Shared UI and navigation.** `shared/.../App.kt` is the whole navigation graph: a hand-rolled `stack` of `Screen` sealed-interface entries, not a navigation library. Screens (in the `:feature:*` modules) are plain composables that take a `Repository` and callbacks. Platform pieces are injected into `App` as interfaces/function types (`ScannerScreen`, `ResultAnnotator`, `SheetExporter`, `SheetPreviewer`, `DataTransfer`), implemented in `androidApp` and `shared/iosMain`.
+**Shared UI and navigation.** `shared/.../App.kt` is the whole navigation graph: a hand-rolled `stack` of `Screen` sealed-interface entries, not a navigation library. Screens (in the `:feature:*` modules) are plain composables that take a `Repository` and callbacks. Platform pieces (`ScannerScreen, ResultAnnotator, SheetExporter, SheetPreviewer, DataTransfer`) are interfaces/function types implemented in `androidApp` and `shared/iosMain`, and reach `App` through Koin: each platform app wraps `App` in `KoinApplication` with `platformModule(...)` (`shared/.../di/PlatformModule.kt`), and `App` reads them with `koinInject`. `Repository` is a Koin `factory` that re-reads the platform's current database on every injection, because a backup restore swaps the database and rebuilds the UI. Screens still take a `Repository` and callbacks as plain parameters (no Koin inside screens).
 
 **Scanning pipeline** (the part that needs several files to understand):
 
