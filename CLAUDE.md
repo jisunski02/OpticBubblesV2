@@ -31,7 +31,7 @@ Whenever a feature, UI or logic change is made, update the tests it affects in t
 
 ![Modules and platform seams](docs/architecture.svg)
 
-Three modules: `:shared` (almost everything), `:androidApp` (Activity + camera), `iosApp/` (Xcode shell that hosts the shared Compose UI).
+Modules: `:shared` (UI, scan, data), `:core:sheet` (sheet layout/code/header, PDF and canvas painters; no dependencies on the rest), `:androidApp` (Activity + camera), and `iosApp/` (Xcode shell that hosts the shared Compose UI). The code is being split into `:core:*` and `:feature:*` modules incrementally (package names are kept, so imports don't change); each new module declares the same Android + iOS targets and its own tests. Run a module's tests with `./gradlew :core:sheet:testAndroidHostTest`.
 
 **Shared UI and navigation.** `shared/.../App.kt` is the whole navigation graph: a hand-rolled `stack` of `Screen` sealed-interface entries, not a navigation library. Screens in `ui/` are plain composables that take a `Repository` and callbacks. Platform pieces are injected into `App` as interfaces/function types (`ScannerScreen`, `ResultAnnotator`, `SheetExporter`, `SheetPreviewer`, `DataTransfer`), implemented in `androidApp` and `shared/iosMain`.
 
@@ -39,7 +39,7 @@ Three modules: `:shared` (almost everything), `:androidApp` (Activity + camera),
 
 ![Scan flow from sheet to saved score](docs/scan-flow.svg)
 
-- `sheet/SheetLayout.kt` builds, from a `SheetSpec` (questions 20–150, choices 3–5), the geometry of a printed sheet: four corner squares, bubble positions, a printed sheet code (`SheetCode`) identifying the spec. The same layout drives PDF generation (`Painter`, `AnswerSheetPdf`) and reading, so changing layout changes both.
+- `sheet/SheetLayout.kt` (in `:core:sheet`) builds, from a `SheetSpec` (questions 20–150, choices 3–5), the geometry of a printed sheet: four corner squares, bubble positions, a printed sheet code (`SheetCode`) identifying the spec. The same layout drives PDF generation (`Painter`, `AnswerSheetPdf`) and reading, so changing layout changes both.
 - `scan/` (common, pure Kotlin on `GrayImage`): `SheetReader` finds the corner squares, estimates a homography (`Homography`) to flatten the page, checks the sheet code (wrong-sheet detection), and `AnswerReader` measures bubble fill. Fills classify as answer / blank / `MULTIPLE` / `PARTIAL`; "doubtful" items are lightly or partly shaded ones. A row with any partly shaded bubble never scores correct (rule and expected readings are in `test-sheets/README.md`). `ScanSession` + `AnswerStabilizer` require several consistent frames before a live reading is accepted.
 - Android: `androidApp/.../scan/` wraps this with CameraX + OpenCV (`FrameProcessor`, `SheetScanner`, `PhotoScan` for gallery photos). iOS has its own `shared/iosMain/.../scan/` equivalents (`IosScannerScreen`, AVFoundation). Both end in the shared `ScanCapture` (answers string with one char per item: a letter, `_` blank, `*` multiple, plus page JPEGs, name-line image, doubtful items).
 - `ScannerRequest` (in `ui/ScannerScreen.kt`) is the contract between `App.kt` and the platform camera. Single mode (a student chosen) calls `onCapture` and goes to `ReviewScreen`; batch mode (no student) keeps the camera open and uses the `naming` dialog + `onSaveSheet` per sheet, then `AssignScreen` for sheets left unnamed.
