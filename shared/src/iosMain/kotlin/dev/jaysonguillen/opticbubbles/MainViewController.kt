@@ -10,10 +10,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.window.ComposeUIViewController
 import dev.jaysonguillen.opticbubbles.data.IosLocalDatabase
 import dev.jaysonguillen.opticbubbles.data.RestoreResult
+import dev.jaysonguillen.opticbubbles.di.AppKoin
 import dev.jaysonguillen.opticbubbles.di.platformModule
 import dev.jaysonguillen.opticbubbles.scan.IosScannerScreen
 import kotlinx.cinterop.ExperimentalForeignApi
-import org.koin.compose.KoinApplication
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSTemporaryDirectory
 
@@ -46,18 +46,16 @@ fun MainViewController() = ComposeUIViewController {
     }
 
     key(generation) {
-        KoinApplication(application = {
-            modules(
-                platformModule(
-                    repository = { database.repository },
-                    exporter = IosSheetExporter,
-                    previewer = IosSheetPreviewer,
-                    scanner = { request -> IosScannerScreen(request) },
-                    annotator = IosResultAnnotator,
-                    transfer = transfer,
-                ),
-            )
-        }) {
+        AppKoin(
+            platformModule(
+                repository = { database.repository },
+                exporter = IosSheetExporter,
+                previewer = IosSheetPreviewer,
+                scanner = { request -> IosScannerScreen(request) },
+                annotator = IosResultAnnotator,
+                transfer = transfer,
+            ),
+        ) {
             App(startMessage = notice)
         }
     }

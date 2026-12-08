@@ -12,10 +12,10 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.runComposeUiTest
 import dev.jaysonguillen.opticbubbles.App
 import dev.jaysonguillen.opticbubbles.data.DesktopLocalDatabase
+import dev.jaysonguillen.opticbubbles.di.AppKoin
 import dev.jaysonguillen.opticbubbles.di.platformModule
 import dev.jaysonguillen.opticbubbles.ui.NoDataTransfer
 import dev.jaysonguillen.opticbubbles.ui.ScannerScreen
-import org.koin.compose.KoinApplication
 import java.io.File
 import java.nio.file.Files
 import kotlin.test.Test
@@ -34,18 +34,16 @@ class AppNavigationTest {
 
     private fun ComposeUiTest.showApp(startMessage: String? = null) = setContent {
         val scanner: ScannerScreen = { }
-        KoinApplication(application = {
-            modules(
-                platformModule(
-                    repository = { database.repository },
-                    exporter = { _, _, _ -> },
-                    previewer = { _, _ -> emptyList() },
-                    scanner = scanner,
-                    annotator = { _, _, _, _ -> null },
-                    transfer = NoDataTransfer,
-                ),
-            )
-        }) { App(startMessage) }
+        AppKoin(
+            platformModule(
+                repository = { database.repository },
+                exporter = { _, _, _ -> },
+                previewer = { _, _ -> emptyList() },
+                scanner = scanner,
+                annotator = { _, _, _, _ -> null },
+                transfer = NoDataTransfer,
+            ),
+        ) { App(startMessage) }
     }
 
     private fun ComposeUiTest.waitForText(text: String) = waitFor("\"$text\" to show") { onAllNodesWithTextCount(text) > 0 }

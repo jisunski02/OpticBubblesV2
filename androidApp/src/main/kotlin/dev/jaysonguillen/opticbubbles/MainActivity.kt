@@ -23,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
 import dev.jaysonguillen.opticbubbles.data.LocalDatabase
+import dev.jaysonguillen.opticbubbles.di.AppKoin
 import dev.jaysonguillen.opticbubbles.di.platformModule
 import dev.jaysonguillen.opticbubbles.data.RestoreResult
 import dev.jaysonguillen.opticbubbles.scan.CameraScanScreen
@@ -34,7 +35,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.koin.compose.KoinApplication
 import java.io.File
 
 class MainActivity : ComponentActivity() {
@@ -82,20 +82,18 @@ class MainActivity : ComponentActivity() {
                 }
             } else {
                 key(generation) {
-                    KoinApplication(application = {
-                        modules(
-                            platformModule(
-                                repository = { database.repository },
-                                exporter = exporter,
-                                previewer = AndroidSheetPreviewer(this@MainActivity),
-                                scanner = { request -> CameraScanScreen(request) },
-                                annotator = ResultAnnotator { key, answers, pages, doubtful ->
-                                    ResultImage.render(SheetLayout.build(key.spec), pages, key, answers, doubtful)
-                                },
-                                transfer = transfer,
-                            ),
-                        )
-                    }) {
+                    AppKoin(
+                        platformModule(
+                            repository = { database.repository },
+                            exporter = exporter,
+                            previewer = AndroidSheetPreviewer(this@MainActivity),
+                            scanner = { request -> CameraScanScreen(request) },
+                            annotator = ResultAnnotator { key, answers, pages, doubtful ->
+                                ResultImage.render(SheetLayout.build(key.spec), pages, key, answers, doubtful)
+                            },
+                            transfer = transfer,
+                        ),
+                    ) {
                         App(startMessage = notice)
                     }
                 }
