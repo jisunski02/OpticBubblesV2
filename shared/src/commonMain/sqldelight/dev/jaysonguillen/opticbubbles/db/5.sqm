@@ -1,0 +1,5 @@
+-- v5 -> v6: app-wide settings (the passing mark), kept in the database so backups carry them.
+CREATE TABLE setting (
+    key TEXT NOT NULL PRIMARY KEY,
+    value TEXT NOT NULL
+);

@@ -1,0 +1,59 @@
+-- v3 -> v4: answer keys belong to a subject again. A key goes to the subject named in its " (Subject)" tag
+-- (2.sqm added one where names clashed), else the subject of its latest saved score, else the first subject; one that has neither (no subjects exist) has nothing to attach to and is dropped.
+-- Same copy-out/copy-back rebuild as 2.sqm: no renames, and scanResult is dropped before answerKey.
+CREATE TABLE tmpKey (id INTEGER, subjectId INTEGER, name TEXT, questions INTEGER, choices INTEGER, answers TEXT, createdAt INTEGER);
+INSERT INTO tmpKey
+SELECT k.id,
+       COALESCE(
+           (SELECT s.id FROM subject s
+            WHERE length(k.name) > length(s.name) + 3 AND substr(k.name, -(length(s.name) + 3)) = ' (' || s.name || ')'
+            ORDER BY length(s.name) DESC LIMIT 1),
+           (SELECT st.subjectId FROM scanResult r JOIN student st ON st.id = r.studentId WHERE r.keyId = k.id ORDER BY r.scannedAt DESC, r.id DESC LIMIT 1),
+           (SELECT MIN(id) FROM subject)),
+       k.name, k.questions, k.choices, k.answers, k.createdAt
+FROM answerKey k;
+DELETE FROM tmpKey WHERE subjectId IS NULL;
+
+CREATE TABLE tmpResult (id INTEGER, studentId INTEGER, keyId INTEGER, score INTEGER, total INTEGER, answers TEXT, scannedAt INTEGER, image BLOB);
+INSERT INTO tmpResult SELECT id, studentId, keyId, score, total, answers, scannedAt, image FROM scanResult WHERE keyId IN (SELECT id FROM tmpKey);
+
+DROP TABLE scanResult;
+DROP TABLE answerKey;
+
+-- Undo the " (Subject)" tag 2.sqm added to tell same-named keys apart.
+UPDATE tmpKey
+SET name = substr(name, 1, length(name) - length((SELECT s.name FROM subject s WHERE s.id = tmpKey.subjectId)) - 3)
+WHERE substr(name, -(length((SELECT s.name FROM subject s WHERE s.id = tmpKey.subjectId)) + 3))
+    = ' (' || (SELECT s.name FROM subject s WHERE s.id = tmpKey.subjectId) || ')'
+  AND length(name) > length((SELECT s.name FROM subject s WHERE s.id = tmpKey.subjectId)) + 3;
+
+CREATE TABLE answerKey (
+    id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    subjectId INTEGER NOT NULL REFERENCES subject(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    questions INTEGER NOT NULL,
+    choices INTEGER NOT NULL,
+    answers TEXT NOT NULL,
+    createdAt INTEGER NOT NULL
+);
+INSERT INTO answerKey(id, subjectId, name, questions, choices, answers, createdAt) SELECT id, subjectId, name, questions, choices, answers, createdAt FROM tmpKey;
+
+CREATE TABLE scanResult (
+    id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    studentId INTEGER NOT NULL REFERENCES student(id) ON DELETE CASCADE,
+    keyId INTEGER NOT NULL REFERENCES answerKey(id) ON DELETE CASCADE,
+    score INTEGER NOT NULL,
+    total INTEGER NOT NULL,
+    answers TEXT NOT NULL,
+    scannedAt INTEGER NOT NULL,
+    image BLOB
+);
+INSERT INTO scanResult(id, studentId, keyId, score, total, answers, scannedAt, image)
+SELECT id, studentId, keyId, score, total, answers, scannedAt, image FROM tmpResult;
+
+DROP TABLE tmpKey;
+DROP TABLE tmpResult;
+
+CREATE INDEX key_subject ON answerKey(subjectId);
+CREATE INDEX result_student ON scanResult(studentId);
+CREATE INDEX result_key ON scanResult(keyId);

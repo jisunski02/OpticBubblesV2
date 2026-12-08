@@ -1,0 +1,2 @@
+-- v1 -> v2: scans keep a marked-up image of the sheet.
+ALTER TABLE scanResult ADD COLUMN image BLOB;

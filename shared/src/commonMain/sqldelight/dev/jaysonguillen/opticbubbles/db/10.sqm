@@ -1,0 +1,7 @@
+-- v10 -> v11: board exams. A board exam is a subject of kind "board"; its answer keys are the parts (e.g. General Education,
+-- Professional Education), each with a weight in the general average; its classes are batches; its students are examinees
+-- with an examinee number. For a board subject, subject.passingMark is the minimum rating every part must reach and
+-- subject.generalAverage the weighted average the examinee needs overall; a key's own passingMark overrides the minimum for that part.
+ALTER TABLE subject ADD COLUMN generalAverage INTEGER;
+ALTER TABLE answerKey ADD COLUMN weight INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE student ADD COLUMN examineeNo TEXT NOT NULL DEFAULT '';

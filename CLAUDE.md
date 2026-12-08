@@ -1,0 +1,51 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## What this is
+
+OpticBubbles: a teacher's app that generates bubble answer sheets (PDF), scans filled-in sheets with the camera or from a photo, scores them against an answer key, and keeps results per subject/class/student. Kotlin Multiplatform + Compose Multiplatform, targeting Android and iOS. Package `dev.jaysonguillen.opticbubbles`.
+
+## Commands
+
+Run from the repo root. The shell's PATH may lack core tools; if `grep`/`tail` etc. are "not found", `export PATH="$PATH:/usr/bin:/bin"`.
+
+- Build Android debug APK: `./gradlew :androidApp:assembleDebug`
+- Quick compile check: `./gradlew :androidApp:compileDebugKotlin` (`--offline` fails unless every dependency is cached)
+- Shared unit tests (JVM, includes `commonTest` + `androidHostTest`): `./gradlew :shared:testAndroidHostTest`
+- Single test class / method: `./gradlew :shared:testAndroidHostTest --tests "dev.jaysonguillen.opticbubbles.scan.AnswerReaderTest"` (append `.methodName` for one test)
+- iOS tests: `./gradlew :shared:iosSimulatorArm64Test`
+- iOS app: open `iosApp/` in Xcode and run there.
+
+No lint task is configured.
+
+## Architecture
+
+![Modules and platform seams](docs/architecture.svg)
+
+Three modules: `:shared` (almost everything), `:androidApp` (Activity + camera), `iosApp/` (Xcode shell that hosts the shared Compose UI).
+
+**Shared UI and navigation.** `shared/.../App.kt` is the whole navigation graph: a hand-rolled `stack` of `Screen` sealed-interface entries, not a navigation library. Screens in `ui/` are plain composables that take a `Repository` and callbacks. Platform pieces are injected into `App` as interfaces/function types (`ScannerScreen`, `ResultAnnotator`, `SheetExporter`, `SheetPreviewer`, `DataTransfer`), implemented in `androidApp` and `shared/iosMain`.
+
+**Scanning pipeline** (the part that needs several files to understand):
+
+![Scan flow from sheet to saved score](docs/scan-flow.svg)
+
+- `sheet/SheetLayout.kt` builds, from a `SheetSpec` (questions 20–150, choices 3–5), the geometry of a printed sheet: four corner squares, bubble positions, a printed sheet code (`SheetCode`) identifying the spec. The same layout drives PDF generation (`Painter`, `AnswerSheetPdf`) and reading, so changing layout changes both.
+- `scan/` (common, pure Kotlin on `GrayImage`): `SheetReader` finds the corner squares, estimates a homography (`Homography`) to flatten the page, checks the sheet code (wrong-sheet detection), and `AnswerReader` measures bubble fill. Fills classify as answer / blank / `MULTIPLE` / `PARTIAL`; "doubtful" items are lightly or partly shaded ones. A row with any partly shaded bubble never scores correct (rule and expected readings are in `test-sheets/README.md`). `ScanSession` + `AnswerStabilizer` require several consistent frames before a live reading is accepted.
+- Android: `androidApp/.../scan/` wraps this with CameraX + OpenCV (`FrameProcessor`, `SheetScanner`, `PhotoScan` for gallery photos). iOS has its own `shared/iosMain/.../scan/` equivalents (`IosScannerScreen`, AVFoundation). Both end in the shared `ScanCapture` (answers string with one char per item: a letter, `_` blank, `*` multiple, plus page JPEGs, name-line image, doubtful items).
+- `ScannerRequest` (in `ui/ScannerScreen.kt`) is the contract between `App.kt` and the platform camera. Single mode (a student chosen) calls `onCapture` and goes to `ReviewScreen`; batch mode (no student) keeps the camera open and uses the `naming` dialog + `onSaveSheet` per sheet, then `AssignScreen` for sheets left unnamed.
+
+**Data.** SQLDelight; schema is `shared/src/commonMain/sqldelight/.../db/Schema.sq`. `data/Repository.kt` is the single access point (Flows via `asFlow()`); foreign keys are enabled with a PRAGMA at `openDatabase` and the schema relies on `ON DELETE CASCADE`. Scoring/grading logic lives in `data/` (`Scoring`, `Grading`, `ItemAnalysis`, `StudentProgress`), with CSV import/export and backup/restore alongside. Platform drivers: `androidMain/data/AndroidDatabase.kt`, iOS native driver (links `-lsqlite3`).
+
+**Source sets.** `commonMain` (UI, scan, sheet, data), `androidMain`, `iosMain`, tests in `commonTest`, `androidHostTest` (needs the JVM SQLite driver, e.g. `RepositoryTest`) and `iosTest`. Use `expect/actual`-style files named `*.android.kt` / iOS equivalents for platform bits.
+
+## Keeping this file current
+
+When a change alters the architecture, the build/test commands, the scan flow, or user-facing behavior described here, update this file in the same task. That includes UI changes that add, remove or reroute a screen or a flow (e.g. a new `Screen` in `App.kt`, a new scan mode or review step), but not cosmetic ones like colors, spacing or copy. If the module layout, platform seams or scan flow change, also update `docs/architecture.svg` / `docs/scan-flow.svg`. Skip it for changes that don't affect what's written here.
+
+## Notes
+
+- `test-sheets/` and `sheets/` hold sample PDFs/PNGs for manual scan testing; `test-sheets/README.md` documents the partial-shading sheet, its answer key (`BCADBCADBCABAADAAAAB`) and the expected 2/20 score. Item 20 (very faint pencil) is a known unread gap.
+- `ReviewScreen` lets the teacher correct individual items from the Item list; the score and saved annotated image use the corrected answers.
+- `README.md` is the stock KMP template text; don't rely on it (it mentions a `jvmMain` that doesn't exist).

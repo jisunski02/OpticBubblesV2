@@ -1,0 +1,43 @@
+-- v2 -> v3: answer keys briefly belonged to the teacher instead of a subject (undone by 3.sqm).
+-- Rebuilt by copying out and back in (no renames) so no REFERENCES clause depends on rename behaviour,
+-- and scanResult goes first so dropping answerKey cannot cascade into saved scores.
+CREATE TABLE tmpKey (id INTEGER, subjectId INTEGER, name TEXT, questions INTEGER, choices INTEGER, answers TEXT, createdAt INTEGER);
+INSERT INTO tmpKey SELECT id, subjectId, name, questions, choices, answers, createdAt FROM answerKey;
+
+CREATE TABLE tmpResult (id INTEGER, studentId INTEGER, keyId INTEGER, score INTEGER, total INTEGER, answers TEXT, scannedAt INTEGER, image BLOB);
+INSERT INTO tmpResult SELECT id, studentId, keyId, score, total, answers, scannedAt, image FROM scanResult;
+
+DROP TABLE scanResult;
+DROP TABLE answerKey;
+
+UPDATE tmpKey SET name = name || ' (' || (SELECT s.name FROM subject s WHERE s.id = tmpKey.subjectId) || ')'
+WHERE (SELECT COUNT(*) FROM tmpKey t WHERE t.name = tmpKey.name COLLATE NOCASE) > 1;
+
+CREATE TABLE answerKey (
+    id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    questions INTEGER NOT NULL,
+    choices INTEGER NOT NULL,
+    answers TEXT NOT NULL,
+    createdAt INTEGER NOT NULL
+);
+INSERT INTO answerKey(id, name, questions, choices, answers, createdAt) SELECT id, name, questions, choices, answers, createdAt FROM tmpKey;
+
+CREATE TABLE scanResult (
+    id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    studentId INTEGER NOT NULL REFERENCES student(id) ON DELETE CASCADE,
+    keyId INTEGER NOT NULL REFERENCES answerKey(id) ON DELETE CASCADE,
+    score INTEGER NOT NULL,
+    total INTEGER NOT NULL,
+    answers TEXT NOT NULL,
+    scannedAt INTEGER NOT NULL,
+    image BLOB
+);
+INSERT INTO scanResult(id, studentId, keyId, score, total, answers, scannedAt, image)
+SELECT id, studentId, keyId, score, total, answers, scannedAt, image FROM tmpResult;
+
+DROP TABLE tmpKey;
+DROP TABLE tmpResult;
+
+CREATE INDEX result_student ON scanResult(studentId);
+CREATE INDEX result_key ON scanResult(keyId);

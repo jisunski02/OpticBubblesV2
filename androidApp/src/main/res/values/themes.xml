@@ -1,0 +1,6 @@
+<resources>
+    <!-- Matches the app's own background so the window never flashes white before Compose draws. -->
+    <style name="Theme.OpticBubbles" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/window_background</item>
+    </style>
+</resources>

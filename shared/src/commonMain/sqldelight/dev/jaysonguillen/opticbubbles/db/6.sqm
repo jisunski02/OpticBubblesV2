@@ -1,0 +1,2 @@
+-- v6 -> v7: a subject can carry a section label, e.g. "7-A", for a teacher who teaches the same subject to several classes.
+ALTER TABLE subject ADD COLUMN section TEXT NOT NULL DEFAULT '';

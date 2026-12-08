@@ -1,0 +1,307 @@
+CREATE TABLE subject (
+    id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    createdAt INTEGER NOT NULL,
+    -- Optional label such as "7-A", for the same subject taught to several classes.
+    -- No longer shown: a section is now a class of the subject. Kept so older data keeps its value.
+    section TEXT NOT NULL DEFAULT '',
+    -- "class" for a teacher's subject; "board" is reserved for board and aptitude exams.
+    kind TEXT NOT NULL DEFAULT 'class',
+    -- Default passing mark in percent for this subject's exams; null uses the app-wide one.
+    -- For a board exam: the minimum rating each part must reach.
+    passingMark INTEGER,
+    -- Board exams only: the weighted general average needed to pass overall; null uses 75.
+    generalAverage INTEGER
+);
+
+-- A group of students taking a subject, e.g. "7-A". Its students and scores belong to it; the answer keys belong to the subject.
+CREATE TABLE classGroup (
+    id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    subjectId INTEGER NOT NULL REFERENCES subject(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    createdAt INTEGER NOT NULL
+);
+
+-- classId is added last so a migrated database has its columns in the same order as a new one.
+CREATE TABLE student (
+    id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    subjectId INTEGER NOT NULL REFERENCES subject(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    classId INTEGER REFERENCES classGroup(id) ON DELETE CASCADE,
+    -- Board exams: the examinee's number (seat or ID); empty for ordinary classes.
+    examineeNo TEXT NOT NULL DEFAULT ''
+);
+
+-- answers: one char per item, 'A'.. for the correct choice, '_' while not yet set.
+-- alsoAccept: further correct letters for items that take more than one, one entry per item joined by commas ("" = none anywhere).
+-- maxCorrect: how many correct letters one item may have, 1..3.
+-- passingMark: percent needed to pass this exam, or null to inherit.
+CREATE TABLE answerKey (
+    id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    subjectId INTEGER NOT NULL REFERENCES subject(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    questions INTEGER NOT NULL,
+    choices INTEGER NOT NULL,
+    answers TEXT NOT NULL,
+    createdAt INTEGER NOT NULL,
+    alsoAccept TEXT NOT NULL DEFAULT '',
+    maxCorrect INTEGER NOT NULL DEFAULT 1,
+    -- Passing mark in percent for this exam; null uses the subject's, then the app-wide one.
+    passingMark INTEGER,
+    -- Board exams only: this part's weight in the general average, relative to the other parts' weights.
+    weight INTEGER NOT NULL DEFAULT 1
+);
+
+-- answers: what was read from the sheet. 'A'.. = shaded, '_' = blank, '*' = multiple shaded.
+-- studentId: null while the sheet is "unassigned" (scanned in a batch, named afterwards).
+-- image: the sheet marked up green/red (JPEG, kept under 1 MB so a row still fits an Android cursor window).
+-- nameImage: a small photo of the sheet's Name line, so the teacher can tell whose it is later.
+-- scanNo: 1, 2, 3... in the order sheets were scanned in one batch, to find the paper in the pile.
+CREATE TABLE scanResult (
+    id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    studentId INTEGER REFERENCES student(id) ON DELETE CASCADE,
+    subjectId INTEGER NOT NULL REFERENCES subject(id) ON DELETE CASCADE,
+    keyId INTEGER NOT NULL REFERENCES answerKey(id) ON DELETE CASCADE,
+    score INTEGER NOT NULL,
+    total INTEGER NOT NULL,
+    answers TEXT NOT NULL,
+    scannedAt INTEGER NOT NULL,
+    image BLOB,
+    nameImage BLOB,
+    scanNo INTEGER,
+    classId INTEGER REFERENCES classGroup(id) ON DELETE CASCADE
+);
+
+-- A reusable starting point for a board exam: the rule to pass and its parts with their weights. Editable, and you can add your own.
+CREATE TABLE boardPreset (
+    id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    note TEXT NOT NULL DEFAULT '',
+    generalAverage INTEGER NOT NULL,
+    partMinimum INTEGER NOT NULL,
+    position INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE boardPresetPart (
+    id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    presetId INTEGER NOT NULL REFERENCES boardPreset(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    weight INTEGER NOT NULL DEFAULT 1,
+    position INTEGER NOT NULL DEFAULT 0
+);
+
+-- Small app-wide settings, e.g. the passing mark in percent.
+CREATE TABLE setting (
+    key TEXT NOT NULL PRIMARY KEY,
+    value TEXT NOT NULL
+);
+
+CREATE INDEX preset_part ON boardPresetPart(presetId);
+CREATE INDEX class_subject ON classGroup(subjectId);
+CREATE INDEX student_class ON student(classId);
+CREATE INDEX result_class ON scanResult(classId);
+CREATE INDEX student_subject ON student(subjectId);
+CREATE INDEX key_subject ON answerKey(subjectId);
+CREATE INDEX result_student ON scanResult(studentId);
+CREATE INDEX result_subject ON scanResult(subjectId);
+CREATE INDEX result_key ON scanResult(keyId);
+
+selectSetting:
+SELECT value FROM setting WHERE key = ?;
+
+upsertSetting:
+INSERT OR REPLACE INTO setting(key, value) VALUES (?, ?);
+
+selectSubjects:
+SELECT * FROM subject ORDER BY name COLLATE NOCASE, section COLLATE NOCASE;
+
+-- Counts for the home screen cards.
+selectSubjectSummaries:
+SELECT s.id, s.name, s.section, s.kind,
+       (SELECT COUNT(*) FROM student st WHERE st.subjectId = s.id) AS students,
+       (SELECT COUNT(*) FROM answerKey k WHERE k.subjectId = s.id) AS keys,
+       (SELECT COUNT(*) FROM scanResult r WHERE r.subjectId = s.id) AS scans,
+       (SELECT COUNT(*) FROM classGroup c WHERE c.subjectId = s.id) AS classes
+FROM subject s
+ORDER BY s.name COLLATE NOCASE, s.section COLLATE NOCASE;
+
+insertSubject:
+INSERT INTO subject(name, section, createdAt) VALUES (?, ?, ?);
+
+insertBoardSubject:
+INSERT INTO subject(name, section, createdAt, kind, passingMark, generalAverage) VALUES (?, '', ?, 'board', ?, ?);
+
+selectBoardRule:
+SELECT passingMark, generalAverage FROM subject WHERE id = ?;
+
+updateBoardRule:
+UPDATE subject SET passingMark = ?, generalAverage = ? WHERE id = ?;
+
+updateKeyWeight:
+UPDATE answerKey SET weight = ? WHERE id = ?;
+
+updateSubject:
+UPDATE subject SET name = ?, section = ? WHERE id = ?;
+
+deleteSubject:
+DELETE FROM subject WHERE id = ?;
+
+selectAllStudentNames:
+SELECT st.name FROM student st JOIN subject s ON s.id = st.subjectId WHERE s.kind = 'class';
+
+selectClass:
+SELECT * FROM classGroup WHERE id = ?;
+
+selectClassesForSubject:
+SELECT * FROM classGroup WHERE subjectId = ? ORDER BY name COLLATE NOCASE;
+
+-- Counts for the class cards on a subject.
+-- Every class with its subject, for picking a class list to copy from.
+selectClassOptions:
+SELECT c.id, s.name AS subjectName, c.name AS className,
+       (SELECT COUNT(*) FROM student st WHERE st.classId = c.id) AS students
+FROM classGroup c
+JOIN subject s ON s.id = c.subjectId
+ORDER BY s.name COLLATE NOCASE, c.name COLLATE NOCASE;
+
+selectClassSummaries:
+SELECT c.id, c.subjectId, c.name,
+       (SELECT COUNT(*) FROM student st WHERE st.classId = c.id) AS students,
+       (SELECT COUNT(*) FROM scanResult r WHERE r.classId = c.id) AS scans
+FROM classGroup c
+WHERE c.subjectId = ?
+ORDER BY c.name COLLATE NOCASE;
+
+insertClass:
+INSERT INTO classGroup(subjectId, name, createdAt) VALUES (?, ?, ?);
+
+renameClass:
+UPDATE classGroup SET name = ? WHERE id = ?;
+
+deleteClass:
+DELETE FROM classGroup WHERE id = ?;
+
+selectStudent:
+SELECT * FROM student WHERE id = ?;
+
+selectStudentsInClass:
+SELECT * FROM student WHERE classId = ? ORDER BY name COLLATE NOCASE;
+
+selectStudentsInSubject:
+SELECT * FROM student WHERE subjectId = ? ORDER BY name COLLATE NOCASE;
+
+insertStudent:
+INSERT INTO student(subjectId, classId, name, examineeNo) VALUES (?, ?, ?, ?);
+
+updateExamineeNo:
+UPDATE student SET examineeNo = ? WHERE id = ?;
+
+renameStudent:
+UPDATE student SET name = ? WHERE id = ?;
+
+deleteStudent:
+DELETE FROM student WHERE id = ?;
+
+-- A key with the passing mark that applies to it: its own, else its subject's, else the app-wide one, else 75 (DEFAULT_PASSING_MARK).
+-- markSource says which: 0 the key, 1 the subject, 2 the app.
+selectKeys:
+SELECT k.id, k.subjectId, k.name, k.questions, k.choices, k.answers, k.createdAt, k.alsoAccept, k.maxCorrect, k.passingMark, k.weight,
+       COALESCE(k.passingMark, s.passingMark, (SELECT CAST(value AS INTEGER) FROM setting WHERE key = 'passingMark'), 75) AS effectiveMark,
+       CASE WHEN k.passingMark IS NOT NULL THEN 0 WHEN s.passingMark IS NOT NULL THEN 1 ELSE 2 END AS markSource
+FROM answerKey k
+JOIN subject s ON s.id = k.subjectId
+WHERE k.subjectId = ?
+-- A board exam's parts keep the order they were made in; a class's keys are alphabetical.
+ORDER BY CASE WHEN s.kind = 'board' THEN k.id END, k.name COLLATE NOCASE;
+
+selectKey:
+SELECT k.id, k.subjectId, k.name, k.questions, k.choices, k.answers, k.createdAt, k.alsoAccept, k.maxCorrect, k.passingMark, k.weight,
+       COALESCE(k.passingMark, s.passingMark, (SELECT CAST(value AS INTEGER) FROM setting WHERE key = 'passingMark'), 75) AS effectiveMark,
+       CASE WHEN k.passingMark IS NOT NULL THEN 0 WHEN s.passingMark IS NOT NULL THEN 1 ELSE 2 END AS markSource
+FROM answerKey k
+JOIN subject s ON s.id = k.subjectId
+WHERE k.id = ?;
+
+selectSubjectPassingMark:
+SELECT passingMark FROM subject WHERE id = ?;
+
+updateSubjectPassingMark:
+UPDATE subject SET passingMark = ? WHERE id = ?;
+
+updateKeyPassingMark:
+UPDATE answerKey SET passingMark = ? WHERE id = ?;
+
+insertKey:
+INSERT INTO answerKey(subjectId, name, questions, choices, answers, createdAt, alsoAccept, maxCorrect, passingMark) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+updateKey:
+UPDATE answerKey SET name = ?, questions = ?, choices = ?, answers = ?, alsoAccept = ?, maxCorrect = ?, passingMark = ? WHERE id = ?;
+
+deleteKey:
+DELETE FROM answerKey WHERE id = ?;
+
+selectResultsForClass:
+SELECT r.id, r.studentId, s.name AS studentName, r.keyId, k.name AS keyName,
+       r.score, r.total, r.answers, r.scannedAt, r.image IS NOT NULL AS hasImage,
+       r.nameImage IS NOT NULL AS hasNameImage, r.scanNo,
+       COALESCE(k.passingMark, sub.passingMark, (SELECT CAST(value AS INTEGER) FROM setting WHERE key = 'passingMark'), 75) AS passingMark
+FROM scanResult r
+LEFT JOIN student s ON s.id = r.studentId
+JOIN answerKey k ON k.id = r.keyId
+JOIN subject sub ON sub.id = r.subjectId
+WHERE r.classId = ?
+ORDER BY r.scannedAt DESC, r.id DESC;
+
+selectResultsForSubject:
+SELECT r.id, r.studentId, s.name AS studentName, r.keyId, k.name AS keyName,
+       r.score, r.total, r.answers, r.scannedAt, r.image IS NOT NULL AS hasImage,
+       r.nameImage IS NOT NULL AS hasNameImage, r.scanNo,
+       COALESCE(k.passingMark, sub.passingMark, (SELECT CAST(value AS INTEGER) FROM setting WHERE key = 'passingMark'), 75) AS passingMark
+FROM scanResult r
+LEFT JOIN student s ON s.id = r.studentId
+JOIN answerKey k ON k.id = r.keyId
+JOIN subject sub ON sub.id = r.subjectId
+WHERE r.subjectId = ?
+ORDER BY r.scannedAt DESC, r.id DESC;
+
+selectResultImage:
+SELECT image FROM scanResult WHERE id = ?;
+
+selectNameImage:
+SELECT nameImage FROM scanResult WHERE id = ?;
+
+insertResult:
+INSERT INTO scanResult(studentId, subjectId, keyId, score, total, answers, scannedAt, image, nameImage, scanNo, classId) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+assignResult:
+UPDATE scanResult SET studentId = ? WHERE id = ?;
+
+deleteResult:
+DELETE FROM scanResult WHERE id = ?;
+
+lastInsertRowId:
+SELECT last_insert_rowid();
+
+selectBoardPresets:
+SELECT * FROM boardPreset ORDER BY position, id;
+
+selectBoardPresetParts:
+SELECT * FROM boardPresetPart ORDER BY presetId, position, id;
+
+insertBoardPreset:
+INSERT INTO boardPreset(name, note, generalAverage, partMinimum, position) VALUES (?, ?, ?, ?, ?);
+
+updateBoardPreset:
+UPDATE boardPreset SET name = ?, note = ?, generalAverage = ?, partMinimum = ? WHERE id = ?;
+
+deleteBoardPreset:
+DELETE FROM boardPreset WHERE id = ?;
+
+insertBoardPresetPart:
+INSERT INTO boardPresetPart(presetId, name, weight, position) VALUES (?, ?, ?, ?);
+
+deletePartsOfBoardPreset:
+DELETE FROM boardPresetPart WHERE presetId = ?;
+
+nextBoardPresetPosition:
+SELECT COALESCE(MAX(position), -1) + 1 FROM boardPreset;

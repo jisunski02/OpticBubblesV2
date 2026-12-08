@@ -1,0 +1,24 @@
+-- v8 -> v9: a subject holds classes (7-A, 7-B...), and each class holds its own students and scores. Answer keys stay with the
+-- subject, so one key serves every class. Every existing subject becomes a subject with one class, named after its section
+-- when it had one, so nothing moves or is lost. A subject also gets a kind ("class" now; "board" is reserved for board exams).
+ALTER TABLE subject ADD COLUMN kind TEXT NOT NULL DEFAULT 'class';
+
+CREATE TABLE classGroup (
+    id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    subjectId INTEGER NOT NULL REFERENCES subject(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    createdAt INTEGER NOT NULL
+);
+
+ALTER TABLE student ADD COLUMN classId INTEGER REFERENCES classGroup(id) ON DELETE CASCADE;
+ALTER TABLE scanResult ADD COLUMN classId INTEGER REFERENCES classGroup(id) ON DELETE CASCADE;
+
+INSERT INTO classGroup(subjectId, name, createdAt)
+SELECT id, CASE WHEN TRIM(section) <> '' THEN TRIM(section) ELSE 'Class 1' END, createdAt FROM subject;
+
+UPDATE student SET classId = (SELECT c.id FROM classGroup c WHERE c.subjectId = student.subjectId);
+UPDATE scanResult SET classId = (SELECT c.id FROM classGroup c WHERE c.subjectId = scanResult.subjectId);
+
+CREATE INDEX class_subject ON classGroup(subjectId);
+CREATE INDEX student_class ON student(classId);
+CREATE INDEX result_class ON scanResult(classId);

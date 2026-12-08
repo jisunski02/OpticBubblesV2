@@ -1,0 +1,3 @@
+-- v7 -> v8: an item of an answer key can accept more than one correct answer, up to a limit set per key.
+ALTER TABLE answerKey ADD COLUMN alsoAccept TEXT NOT NULL DEFAULT '';
+ALTER TABLE answerKey ADD COLUMN maxCorrect INTEGER NOT NULL DEFAULT 1;

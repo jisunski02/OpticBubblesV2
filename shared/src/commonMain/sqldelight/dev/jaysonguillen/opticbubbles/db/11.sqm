@@ -1,0 +1,20 @@
+-- v11 -> v12: board exam presets live in the database, so they can be edited and added to. The built-in ones (Teachers, Nursing,
+-- Accountancy, Criminology...) are put in by the app the first time it runs, not here, so a new install and an upgraded one get the same set.
+CREATE TABLE boardPreset (
+    id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    note TEXT NOT NULL DEFAULT '',
+    generalAverage INTEGER NOT NULL,
+    partMinimum INTEGER NOT NULL,
+    position INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE boardPresetPart (
+    id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    presetId INTEGER NOT NULL REFERENCES boardPreset(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    weight INTEGER NOT NULL DEFAULT 1,
+    position INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE INDEX preset_part ON boardPresetPart(presetId);

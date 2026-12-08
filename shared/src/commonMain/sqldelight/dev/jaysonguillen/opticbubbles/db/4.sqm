@@ -1,0 +1,31 @@
+-- v4 -> v5: a score can exist before it is given to a student ("unassigned"), so scanResult gets its own
+-- subjectId, a nullable studentId, a photo of the sheet's Name line and the scan's number within its batch.
+-- Rebuilt by copying out and back in (no renames). scanResult is a leaf table, so dropping it cascades into nothing.
+CREATE TABLE tmpResult (id INTEGER, studentId INTEGER, subjectId INTEGER, keyId INTEGER, score INTEGER, total INTEGER, answers TEXT, scannedAt INTEGER, image BLOB);
+INSERT INTO tmpResult
+SELECT r.id, r.studentId, st.subjectId, r.keyId, r.score, r.total, r.answers, r.scannedAt, r.image
+FROM scanResult r JOIN student st ON st.id = r.studentId;
+
+DROP TABLE scanResult;
+
+CREATE TABLE scanResult (
+    id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    studentId INTEGER REFERENCES student(id) ON DELETE CASCADE,
+    subjectId INTEGER NOT NULL REFERENCES subject(id) ON DELETE CASCADE,
+    keyId INTEGER NOT NULL REFERENCES answerKey(id) ON DELETE CASCADE,
+    score INTEGER NOT NULL,
+    total INTEGER NOT NULL,
+    answers TEXT NOT NULL,
+    scannedAt INTEGER NOT NULL,
+    image BLOB,
+    nameImage BLOB,
+    scanNo INTEGER
+);
+INSERT INTO scanResult(id, studentId, subjectId, keyId, score, total, answers, scannedAt, image)
+SELECT id, studentId, subjectId, keyId, score, total, answers, scannedAt, image FROM tmpResult;
+
+DROP TABLE tmpResult;
+
+CREATE INDEX result_student ON scanResult(studentId);
+CREATE INDEX result_subject ON scanResult(subjectId);
+CREATE INDEX result_key ON scanResult(keyId);

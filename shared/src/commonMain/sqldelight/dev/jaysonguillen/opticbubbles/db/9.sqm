@@ -1,0 +1,4 @@
+-- v9 -> v10: a passing mark can be set on an answer key, or as a subject's default. Null means "use the next one up":
+-- the key's own, then the subject's, then the app-wide mark in settings.
+ALTER TABLE subject ADD COLUMN passingMark INTEGER;
+ALTER TABLE answerKey ADD COLUMN passingMark INTEGER;

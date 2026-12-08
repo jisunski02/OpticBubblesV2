@@ -1,0 +1,140 @@
+package dev.jaysonguillen.opticbubbles
+
+import android.net.Uri
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.lifecycleScope
+import dev.jaysonguillen.opticbubbles.data.LocalDatabase
+import dev.jaysonguillen.opticbubbles.data.RestoreResult
+import dev.jaysonguillen.opticbubbles.scan.CameraScanScreen
+import dev.jaysonguillen.opticbubbles.sheet.ResultImage
+import dev.jaysonguillen.opticbubbles.sheet.SheetLayout
+import dev.jaysonguillen.opticbubbles.ui.ResultAnnotator
+import dev.jaysonguillen.opticbubbles.ui.theme.OpticTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+
+class MainActivity : ComponentActivity() {
+    private lateinit var database: LocalDatabase
+
+    // Bumped after a restore so every screen is rebuilt on the new data, and a note says what happened.
+    private var generation by mutableIntStateOf(0)
+    private var restoring by mutableStateOf(false)
+    private var notice by mutableStateOf<String?>(null)
+
+    // The callback waiting for the text file the teacher is choosing for a class-list import.
+    private var textWanted: ((String) -> Unit)? = null
+    private val textPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val want = textWanted
+        textWanted = null
+        if (uri != null && want != null) {
+            val text = runCatching { contentResolver.openInputStream(uri)!!.use { it.readBytes().toString(Charsets.UTF_8).removePrefix("\uFEFF") } }.getOrNull()
+            if (text != null) want(text) else android.widget.Toast.makeText(this, "That file couldn't be read.", android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private val restorePicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) restoreFrom(uri) }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
+        super.onCreate(savedInstanceState)
+
+        database = LocalDatabase(this)
+        val exporter = AndroidSheetExporter(this)
+        val transfer = AndroidDataTransfer(
+            this, database,
+            launchRestorePicker = { restorePicker.launch(arrayOf("*/*")) },
+            startUndoRestore = ::undoRestore,
+            launchTextPicker = { onText -> textWanted = onText; textPicker.launch(arrayOf("text/*", "application/csv", "application/vnd.ms-excel")) },
+        )
+        setContent {
+            if (restoring) {
+                OpticTheme {
+                    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically), horizontalAlignment = Alignment.CenterHorizontally) {
+                            CircularProgressIndicator()
+                            Text("Restoring your backup…", style = MaterialTheme.typography.titleMedium)
+                        }
+                    }
+                }
+            } else {
+                key(generation) {
+                    App(
+                        database.repository, exporter,
+                        previewer = AndroidSheetPreviewer(this),
+                        scanner = { request -> CameraScanScreen(request) },
+                        annotator = ResultAnnotator { key, answers, pages, doubtful ->
+                            ResultImage.render(SheetLayout.build(key.spec), pages, key, answers, doubtful)
+                        },
+                        transfer = transfer,
+                        startMessage = notice,
+                    )
+                }
+            }
+        }
+    }
+
+    private fun restoreFrom(uri: Uri) {
+        val staged = File(cacheDir, "restore-incoming.db")
+        val copied = runCatching {
+            contentResolver.openInputStream(uri)!!.use { input -> staged.outputStream().use { input.copyTo(it) } }
+        }.isSuccess
+        if (!copied) {
+            notice = "That file couldn't be read."
+            generation++
+            return
+        }
+        swapIn(staged)
+    }
+
+    /** Goes back to the data from just before the last restore. It is copied aside first, because a restore overwrites that file. */
+    private fun undoRestore() {
+        val kept = File(filesDir, AndroidDataTransfer.BEFORE_RESTORE)
+        val staged = File(cacheDir, "restore-incoming.db")
+        if (!kept.exists() || !runCatching { kept.copyTo(staged, overwrite = true) }.isSuccess) {
+            notice = "There is nothing to undo."
+            generation++
+            return
+        }
+        swapIn(staged)
+    }
+
+    private fun swapIn(staged: File) {
+        restoring = true
+        lifecycleScope.launch {
+            // Let the screens leave first, so nothing is reading the database while it is swapped.
+            delay(300)
+            val result = withContext(Dispatchers.IO) { database.restoreFrom(staged, File(filesDir, AndroidDataTransfer.BEFORE_RESTORE)) }
+            staged.delete()
+            notice = when (result) {
+                is RestoreResult.Restored -> "Restored ${result.subjects} subject${plural(result.subjects)}, ${result.students} student${plural(result.students)} and ${result.scores} score${plural(result.scores)}"
+                is RestoreResult.Rejected -> result.reason
+            }
+            generation++
+            restoring = false
+        }
+    }
+
+    private fun plural(n: Int) = if (n == 1) "" else "s"
+}
