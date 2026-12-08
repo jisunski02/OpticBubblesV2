@@ -5,7 +5,7 @@ import kotlin.math.max
 import kotlin.math.min
 
 /** The picture-processing steps the sheet reader is built from, written in plain Kotlin so they run on every platform. */
-internal object ImageOps {
+object ImageOps {
     /** Each [factor] x [factor] block replaced by its average. */
     fun boxDownscale(src: GrayImage, factor: Int): GrayImage {
         if (factor <= 1) return src
