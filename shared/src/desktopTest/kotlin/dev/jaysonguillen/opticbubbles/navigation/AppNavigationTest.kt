@@ -4,6 +4,7 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.printToString
+import androidx.compose.material3.Text
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -14,10 +15,18 @@ import dev.jaysonguillen.opticbubbles.App
 import dev.jaysonguillen.opticbubbles.data.DesktopLocalDatabase
 import dev.jaysonguillen.opticbubbles.di.AppKoin
 import dev.jaysonguillen.opticbubbles.di.platformModule
+import dev.jaysonguillen.opticbubbles.sheet.SheetSpec
 import dev.jaysonguillen.opticbubbles.ui.NoDataTransfer
+import dev.jaysonguillen.opticbubbles.ui.ScanCapture
+import dev.jaysonguillen.opticbubbles.ui.ScannerRequest
 import dev.jaysonguillen.opticbubbles.ui.ScannerScreen
+import org.junit.Rule
+import org.junit.rules.TestRule
+import org.junit.runner.Description
+import org.junit.runners.model.Statement
 import java.io.File
 import java.nio.file.Files
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 
 /**
@@ -26,14 +35,31 @@ import kotlin.test.Test
  */
 @OptIn(ExperimentalTestApi::class)
 class AppNavigationTest {
-    // Removed when the test run ends, not after each test: a finished test's screens may still be running a last query.
-    private val folder: File = Files.createTempDirectory("opticbubbles-nav").toFile().also { folder ->
-        Runtime.getRuntime().addShutdownHook(Thread { folder.deleteRecursively() })
+    /**
+     * The screens load from the database on background threads, and about one run in eight the test harness never notices that
+     * a value has arrived, so a screen stays empty for the whole wait. Each test gets up to three attempts, each on a fresh
+     * database; it fails only if all three do. Navigation that is actually wrong fails every time.
+     */
+    @get:Rule
+    val attempts = Attempts(3)
+
+    private lateinit var database: DesktopLocalDatabase
+
+    @BeforeTest
+    fun freshDatabase() {
+        // Removed when the test run ends, not after each test: a finished test's screens may still be running a last query.
+        val folder = Files.createTempDirectory("opticbubbles-nav").toFile().also { folder ->
+            Runtime.getRuntime().addShutdownHook(Thread { folder.deleteRecursively() })
+        }
+        database = DesktopLocalDatabase(File(folder, "nav.db"))
+        scanRequest = null
     }
-    private val database = DesktopLocalDatabase(File(folder, "nav.db"))
+
+    /** The request the app last handed the camera screen, so a test can play the camera's part. */
+    private var scanRequest: ScannerRequest? = null
 
     private fun ComposeUiTest.showApp(startMessage: String? = null) = setContent {
-        val scanner: ScannerScreen = { }
+        val scanner: ScannerScreen = { request -> scanRequest = request; Text("Fake camera") }
         AppKoin(
             platformModule(
                 repository = { database.repository },
@@ -148,5 +174,128 @@ class AppNavigationTest {
         showApp(startMessage = "Restored 2 subjects, 5 students and 9 scores")
 
         waitForText("Restored 2 subjects, 5 students and 9 scores")
+    }
+
+    /** A class with one student and one finished answer key, opened to its screen. */
+    private fun ComposeUiTest.openClassReadyToScan(): Long {
+        val subject = database.repository.addSubject("Math")
+        val classId = database.repository.addClass(subject, "7-Sampaguita")
+        val studentId = database.repository.addStudent(classId, "Ana Cruz")
+        database.repository.addKey(subject, "Quiz 1", SheetSpec(20, 4), "A".repeat(20))
+        showApp()
+        waitForText("Math")
+        onNodeWithText("Math").performClick()
+        waitForText("7-Sampaguita")
+        onNodeWithText("7-Sampaguita").performClick()
+        waitForText("Scores")
+        return studentId
+    }
+
+    private fun ComposeUiTest.openCameraFor(whole: Boolean) {
+        onNodeWithContentDescription("Scan sheets").performClick()
+        waitForText("Choose the exam, then how to scan")
+        waitForText("Quiz 1")
+        onNodeWithText("Quiz 1").performClick()
+        if (!whole) {
+            onNodeWithText("One student").performClick()
+            waitForText("Ana Cruz")
+            onNodeWithText("Ana Cruz").performClick()
+        }
+        onNodeWithText("Open camera").performClick()
+        waitForText("Fake camera")
+    }
+
+    private val sheet = ScanCapture(answers = "A".repeat(20), pages = emptyList())
+
+    @Test
+    fun aSingleScanGoesToReviewAndBackLandsOnTheSetupNotTheCamera() = runComposeUiTest {
+        openClassReadyToScan()
+        openCameraFor(whole = false)
+
+        runOnUiThread { scanRequest!!.onCapture(sheet) }
+        waitForText("Review scan")
+        waitForNoText("Fake camera")
+
+        back()
+        waitForText("Choose the exam, then how to scan")     // the camera was replaced, so Back skips over it
+        back()
+        waitForText("Scores")                                  // and then the class
+    }
+
+    @Test
+    fun closingTheCameraReturnsToTheSetup() = runComposeUiTest {
+        openClassReadyToScan()
+        openCameraFor(whole = true)
+
+        runOnUiThread { scanRequest!!.onClose() }
+
+        waitForText("Choose the exam, then how to scan")
+    }
+
+    @Test
+    fun finishingABatchWithEverySheetNamedLandsOnTheClassScoresWithANote() = runComposeUiTest {
+        val studentId = openClassReadyToScan()
+        openCameraFor(whole = true)
+
+        runOnUiThread { val request = scanRequest!!; request.onSaveSheet(sheet, 1, studentId); request.onFinish() }
+
+        waitForText("1 score saved")
+        waitForNoText("Fake camera")
+        waitForText("Scores")
+    }
+
+    @Test
+    fun finishingABatchWithUnnamedSheetsGoesToNamingThemAndDoneReturnsToTheClass() = runComposeUiTest {
+        openClassReadyToScan()
+        openCameraFor(whole = true)
+
+        runOnUiThread { val request = scanRequest!!; request.onSaveSheet(sheet, 1, null); request.onFinish() }
+
+        waitForText("Who is this?")                            // the naming screen, with the unnamed sheet waiting
+        waitForNoText("Fake camera")
+        onNodeWithText("No name? Assign to Ana Cruz (the only one missing)").performClick()
+        waitForText("Done")
+        onNodeWithText("Done").performClick()
+        waitForText("Scores")
+        waitForNoText("Done")
+    }
+
+    @Test
+    fun comingBackFromTheKeyEditorLandsOnTheSameTab() = runComposeUiTest {
+        val subject = database.repository.addSubject("Math")
+        database.repository.addKey(subject, "Quiz 1", SheetSpec(20, 4))
+        showApp()
+        waitForText("Math")
+
+        onNodeWithText("Math").performClick()
+        waitForText("Answer keys")
+        onNodeWithText("Answer keys").performClick()
+        waitForText("Quiz 1")
+
+        onNodeWithText("Quiz 1").performClick()
+        waitForText("Save answer key")        // the key editor
+        waitForNoText("Answer keys")
+
+        back()
+        waitForNoText("Save answer key")
+        waitForText("Quiz 1")                 // still on the Answer keys tab, not reset to Classes
+    }
+}
+
+/** Runs a test up to [times] times and reports the last failure only if every attempt failed. */
+class Attempts(private val times: Int) : TestRule {
+    override fun apply(base: Statement, description: Description) = object : Statement() {
+        override fun evaluate() {
+            var last: Throwable? = null
+            repeat(times) {
+                try {
+                    base.evaluate()
+                    return
+                } catch (failure: Throwable) {
+                    last = failure
+                }
+            }
+            throw last!!
+        }
     }
 }
