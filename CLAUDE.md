@@ -72,4 +72,5 @@ When a change alters the architecture, the build/test commands, the scan flow, o
 
 - `test-sheets/` and `sheets/` hold sample PDFs/PNGs for manual scan testing; `test-sheets/README.md` documents the partial-shading sheet, its answer key (`BCADBCADBCABAADAAAAB`) and the expected 2/20 score. Item 20 (very faint pencil) is a known unread gap.
 - `ReviewScreen` lets the teacher correct individual items from the Item list; the score and saved annotated image use the corrected answers.
+- `docs/backend-feature-spec.md` is the agreed plan for the server side (many schools; superadmin, admin, faculty, student; audit log; offline scanning; PHP API). **No server code or schema exists yet**; don't start either until asked.
 - `README.md` is the stock KMP template text; don't rely on it (it mentions a `jvmMain` that doesn't exist).
