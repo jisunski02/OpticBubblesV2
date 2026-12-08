@@ -9,10 +9,10 @@ package dev.jaysonguillen.opticbubbles.sheet
  */
 object SheetCode {
     const val CELLS = 15
-    internal const val CELL = 3.2f
-    internal const val PITCH = 4f
-    internal const val Y = 279.6f
-    internal const val X0 = SheetLayout.HEADER_RIGHT - CELLS * PITCH + (PITCH - CELL) / 2
+    const val CELL = 3.2f
+    const val PITCH = 4f
+    const val Y = 279.6f
+    const val X0 = SheetLayout.HEADER_RIGHT - CELLS * PITCH + (PITCH - CELL) / 2
     /** Plain paper just above the code, to tell how bright "light" is in this picture. */
     private const val PAPER_X = 156f
     private const val PAPER_Y = 275.6f

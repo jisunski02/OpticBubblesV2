@@ -5,7 +5,7 @@ import android.graphics.Paint
 import android.graphics.Typeface
 
 /** Draws the shared sheet artwork onto an Android [Canvas]; [unit] is how many canvas units make a millimetre. */
-internal class CanvasPainter(private val canvas: Canvas, private val unit: Float) : Painter {
+class CanvasPainter(private val canvas: Canvas, private val unit: Float) : Painter {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
 
     override fun fillRect(x: Float, y: Float, w: Float, h: Float, color: Int) {
