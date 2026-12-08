@@ -12,9 +12,9 @@ Run from the repo root. The shell's PATH may lack core tools; if `grep`/`tail` e
 
 - Build Android debug APK: `./gradlew :androidApp:assembleDebug`
 - Quick compile check: `./gradlew :androidApp:compileDebugKotlin` (`--offline` fails unless every dependency is cached)
-- Shared unit tests (JVM, includes `commonTest` + `androidHostTest`): `./gradlew :shared:testAndroidHostTest :core:data:testAndroidHostTest :core:scan:testAndroidHostTest :core:sheet:testAndroidHostTest` (each module has its own tests)
+- Shared unit tests (JVM, includes `commonTest` + `androidHostTest`): `./gradlew :shared:testAndroidHostTest :core:data:testAndroidHostTest :core:scan:testAndroidHostTest :core:sheet:testAndroidHostTest :feature:board:testAndroidHostTest` (each module has its own tests)
 - Single test class / method: `./gradlew :shared:testAndroidHostTest --tests "dev.jaysonguillen.opticbubbles.scan.AnswerReaderTest"` (append `.methodName` for one test)
-- iOS tests: `./gradlew :shared:iosSimulatorArm64Test :core:data:iosSimulatorArm64Test :core:scan:iosSimulatorArm64Test :core:sheet:iosSimulatorArm64Test`
+- iOS tests: `./gradlew :shared:iosSimulatorArm64Test :core:data:iosSimulatorArm64Test :core:scan:iosSimulatorArm64Test :core:sheet:iosSimulatorArm64Test :feature:board:iosSimulatorArm64Test`
 - iOS app: open `iosApp/` in Xcode and run there.
 
 No lint task is configured.
@@ -31,9 +31,16 @@ Whenever a feature, UI or logic change is made, update the tests it affects in t
 
 ![Modules and platform seams](docs/architecture.svg)
 
-Modules: `:shared` (`App.kt`, the screens, platform scanner screens), `:core:ui` (theme, shared Compose components, dialogs, motion, `BackHandler`/image-decoding expect/actuals, `DataTransfer`; depends on `:core:data` and `:core:sheet`), `:core:data` (SQLDelight schema, `Repository`, scoring/grading, CSV, platform database drivers; depends on `:core:sheet`), `:core:scan` (pure-Kotlin sheet reader, answer reader, stabilizer, `ResultMarks`; depends on `:core:data` and `:core:sheet`), `:core:sheet` (sheet layout/code/header, PDF and canvas painters; no dependencies on the rest), `:core:testing` (shared test fixtures such as `SyntheticSheets`; only test source sets depend on it), `:androidApp` (Activity + camera), and `iosApp/` (Xcode shell that hosts the shared Compose UI). The code is being split into `:core:*` and `:feature:*` modules incrementally (package names are kept, so imports don't change); each new module declares the same Android + iOS targets and its own tests. Run a module's tests with `./gradlew :core:sheet:testAndroidHostTest`.
+Modules (package names are unchanged by the split, so imports didn't change; every module declares the same Android + iOS targets and owns its tests):
 
-**Shared UI and navigation.** `shared/.../App.kt` is the whole navigation graph: a hand-rolled `stack` of `Screen` sealed-interface entries, not a navigation library. Screens in `ui/` are plain composables that take a `Repository` and callbacks. Platform pieces are injected into `App` as interfaces/function types (`ScannerScreen`, `ResultAnnotator`, `SheetExporter`, `SheetPreviewer`, `DataTransfer`), implemented in `androidApp` and `shared/iosMain`.
+- `:shared`: composition root. `App.kt` (screen stack and navigation), platform scanner screens in `iosMain`, `MainViewController`.
+- `:feature:subjects` (subjects, classes, students, analysis, import dialogs), `:feature:board` (board exams, presets, examinees, charts), `:feature:scan` (scan setup, `ScannerScreen`/`ScannerRequest`, review, assign, result image), `:feature:generator` (sheet generator, preview, settings, answer-key editor, `SheetExporter`/`SheetPreviewer`), `:feature:data` (backup/restore screen). Features depend on `:core:*` only, never on each other; shared pieces they both need live in `:core:ui`.
+- `:core:ui` (theme, Compose components, dialogs, motion, `BackHandler`/image-decoding expect/actuals, `DataTransfer`), `:core:scan` (pure-Kotlin sheet reader, answer reader, stabilizer, `ResultMarks`), `:core:data` (SQLDelight schema, `Repository`, scoring/grading, CSV, platform database drivers), `:core:sheet` (sheet layout/code/header, PDF and canvas painters), `:core:testing` (shared test fixtures such as `SyntheticSheets`; only test source sets depend on it).
+- `:androidApp` (Activity + camera) and `iosApp/` (Xcode shell hosting the shared Compose UI).
+
+Dependency direction: `:shared` → `:feature:*` → `:core:ui` → `:core:data` → `:core:sheet`; `:feature:scan` also uses `:core:scan`. Run a module's tests with e.g. `./gradlew :core:data:testAndroidHostTest`.
+
+**Shared UI and navigation.** `shared/.../App.kt` is the whole navigation graph: a hand-rolled `stack` of `Screen` sealed-interface entries, not a navigation library. Screens (in the `:feature:*` modules) are plain composables that take a `Repository` and callbacks. Platform pieces are injected into `App` as interfaces/function types (`ScannerScreen`, `ResultAnnotator`, `SheetExporter`, `SheetPreviewer`, `DataTransfer`), implemented in `androidApp` and `shared/iosMain`.
 
 **Scanning pipeline** (the part that needs several files to understand):
 
