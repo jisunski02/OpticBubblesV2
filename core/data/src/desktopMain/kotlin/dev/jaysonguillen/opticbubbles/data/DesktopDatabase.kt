@@ -126,11 +126,19 @@ class DesktopLocalDatabase(private val file: File = defaultFile()) {
     }
 
     companion object {
+        /**
+         * The folder the desktop app keeps everything in: `OPTICBUBBLES_HOME` if set (so several copies can run side by side, each with its own
+         * records and sign-in), otherwise `%APPDATA%\OpticBubbles` on Windows and `~/.opticbubbles` elsewhere.
+         */
+        fun appFolder(): File {
+            System.getenv("OPTICBUBBLES_HOME")?.takeIf { it.isNotBlank() }?.let { return File(it) }
+            val appData = System.getenv("APPDATA")
+            return if (appData != null) File(appData, "OpticBubbles") else File(System.getProperty("user.home"), ".opticbubbles")
+        }
+
         /** Where the database lives: the user's application-data folder on Windows, a hidden folder in the home directory elsewhere. */
         fun defaultFile(): File {
-            val appData = System.getenv("APPDATA")
-            val folder = if (appData != null) File(appData, "OpticBubbles") else File(System.getProperty("user.home"), ".opticbubbles")
-            return File(folder, "opticbubbles.db")
+            return File(appFolder(), "opticbubbles.db")
         }
     }
 }

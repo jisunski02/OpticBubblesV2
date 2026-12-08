@@ -45,8 +45,13 @@ class FileSecretStorage(private val file: File) : SecretStorage {
     companion object {
         /** The folder the desktop app keeps its things in: `%APPDATA%\OpticBubbles` on Windows, `~/.opticbubbles` elsewhere. */
         fun defaultFile(): File {
+            val home = System.getenv("OPTICBUBBLES_HOME")?.takeIf { it.isNotBlank() }
             val appData = System.getenv("APPDATA")
-            val folder = if (appData != null) File(appData, "OpticBubbles") else File(System.getProperty("user.home"), ".opticbubbles")
+            val folder = when {
+                home != null -> File(home)
+                appData != null -> File(appData, "OpticBubbles")
+                else -> File(System.getProperty("user.home"), ".opticbubbles")
+            }
             return File(folder, "secrets.properties")
         }
     }
