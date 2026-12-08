@@ -7,6 +7,7 @@ plugins {
 }
 
 kotlin {
+    jvm("desktop")
     iosArm64()
     iosSimulatorArm64()
 
@@ -26,6 +27,11 @@ kotlin {
             api(project(":core:sheet"))
             api(libs.sqldelight.runtime)
             api(libs.sqldelight.coroutines)
+        }
+        val desktopMain by getting {
+            dependencies {
+                implementation(libs.sqldelight.jvmDriver)
+            }
         }
         androidMain.dependencies {
             implementation(libs.sqldelight.androidDriver)

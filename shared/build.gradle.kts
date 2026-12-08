@@ -8,6 +8,8 @@ plugins {
 }
 
 kotlin {
+    jvm("desktop")
+
     listOf(
         iosArm64(),
         iosSimulatorArm64()
