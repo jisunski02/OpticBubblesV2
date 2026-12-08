@@ -16,6 +16,7 @@ Run from the repo root. The shell's PATH may lack core tools; if `grep`/`tail` e
 - Single test class / method: `./gradlew :shared:testAndroidHostTest --tests "dev.jaysonguillen.opticbubbles.scan.AnswerReaderTest"` (append `.methodName` for one test)
 - iOS tests: `./gradlew :shared:iosSimulatorArm64Test :core:data:iosSimulatorArm64Test :core:scan:iosSimulatorArm64Test :core:sheet:iosSimulatorArm64Test :feature:board:iosSimulatorArm64Test`
 - iOS app: open `iosApp/` in Xcode and run there.
+- Desktop app: `./gradlew :desktopApp:run`. Desktop tests (JVM): `./gradlew desktopTest`. A Windows `.msi` (`./gradlew :desktopApp:packageMsi`) can only be built on Windows; `packageDmg`/`packageDeb` build on macOS/Linux.
 
 No lint task is configured.
 
@@ -36,7 +37,7 @@ Modules (package names are unchanged by the split, so imports didn't change; eve
 - `:shared`: composition root. `App.kt` (screen stack and navigation), platform scanner screens in `iosMain`, `MainViewController`.
 - `:feature:subjects` (subjects, classes, students, analysis, import dialogs), `:feature:board` (board exams, presets, examinees, charts), `:feature:scan` (scan setup, `ScannerScreen`/`ScannerRequest`, review, assign, result image), `:feature:generator` (sheet generator, preview, settings, answer-key editor, `SheetExporter`/`SheetPreviewer`), `:feature:data` (backup/restore screen). Features depend on `:core:*` only, never on each other; shared pieces they both need live in `:core:ui`.
 - `:core:ui` (theme, Compose components, dialogs, motion, `BackHandler`/image-decoding expect/actuals, `DataTransfer`), `:core:scan` (pure-Kotlin sheet reader, answer reader, stabilizer, `ResultMarks`), `:core:data` (SQLDelight schema, `Repository`, scoring/grading, CSV, platform database drivers), `:core:sheet` (sheet layout/code/header, PDF and canvas painters), `:core:testing` (shared test fixtures such as `SyntheticSheets`; only test source sets depend on it).
-- `:androidApp` (Activity + camera) and `iosApp/` (Xcode shell hosting the shared Compose UI).
+- `:androidApp` (Activity + camera), `iosApp/` (Xcode shell hosting the shared Compose UI) and `:desktopApp` (Compose Desktop window for Windows/macOS/Linux; `main()` in `desktopApp/src/jvmMain`). Every module has a `desktop` JVM target (`desktopMain`/`desktopTest`); the desktop database is `DesktopLocalDatabase` in `:core:data` (JDBC SQLite in `%APPDATA%\OpticBubbles` on Windows, `~/.opticbubbles` elsewhere). On desktop, scanning is meant to be from image files, not a webcam; until that lands the scanner, sheet export/preview, annotation and backup are stubs in `desktopApp/.../Main.kt`.
 
 Dependency direction: `:shared` → `:feature:*` → `:core:ui` → `:core:data` → `:core:sheet`; `:feature:scan` also uses `:core:scan`. Run a module's tests with e.g. `./gradlew :core:data:testAndroidHostTest`.
 
