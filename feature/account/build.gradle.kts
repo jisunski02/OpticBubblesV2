@@ -5,6 +5,7 @@ plugins {
     alias(libs.plugins.androidMultiplatformLibrary)
     alias(libs.plugins.composeMultiplatform)
     alias(libs.plugins.composeCompiler)
+    alias(libs.plugins.kotlinSerialization)
 }
 
 kotlin {
@@ -27,6 +28,9 @@ kotlin {
         commonMain.dependencies {
             api(project(":core:ui"))
             api(project(":core:network"))
+        }
+        getByName("androidHostTest").dependencies {
+            implementation(libs.sqldelight.jvmDriver)
         }
         commonTest.dependencies {
             implementation(libs.kotlin.test)
