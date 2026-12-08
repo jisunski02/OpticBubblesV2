@@ -23,6 +23,7 @@ import androidx.compose.ui.window.rememberWindowState
 import dev.jaysonguillen.opticbubbles.App
 import dev.jaysonguillen.opticbubbles.DesktopDataTransfer
 import dev.jaysonguillen.opticbubbles.data.DesktopLocalDatabase
+import dev.jaysonguillen.opticbubbles.di.AppKoin
 import dev.jaysonguillen.opticbubbles.di.platformModule
 import dev.jaysonguillen.opticbubbles.restoreNotice
 import dev.jaysonguillen.opticbubbles.scan.DesktopResultAnnotator
@@ -35,7 +36,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.koin.compose.KoinApplication
 import java.io.File
 
 fun main() = application {
@@ -91,18 +91,16 @@ fun main() = application {
             }
         } else {
             key(generation) {
-                KoinApplication(application = {
-                    modules(
-                        platformModule(
-                            repository = { database.repository },
-                            exporter = DesktopSheetExporter,
-                            previewer = DesktopSheetPreviewer,
-                            scanner = { request -> DesktopScannerScreen(request) },
-                            annotator = DesktopResultAnnotator,
-                            transfer = transfer,
-                        ),
-                    )
-                }) {
+                AppKoin(
+                    platformModule(
+                        repository = { database.repository },
+                        exporter = DesktopSheetExporter,
+                        previewer = DesktopSheetPreviewer,
+                        scanner = { request -> DesktopScannerScreen(request) },
+                        annotator = DesktopResultAnnotator,
+                        transfer = transfer,
+                    ),
+                ) {
                     App(startMessage = notice)
                 }
             }
