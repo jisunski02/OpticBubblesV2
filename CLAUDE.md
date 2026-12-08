@@ -40,6 +40,12 @@ Three modules: `:shared` (almost everything), `:androidApp` (Activity + camera),
 
 **Source sets.** `commonMain` (UI, scan, sheet, data), `androidMain`, `iosMain`, tests in `commonTest`, `androidHostTest` (needs the JVM SQLite driver, e.g. `RepositoryTest`) and `iosTest`. Use `expect/actual`-style files named `*.android.kt` / iOS equivalents for platform bits.
 
+## Git workflow
+
+`main` is protected: changes go through a branch and a pull request, and the owner merges. Claude may create branches, push them and open PRs, but never merges, force-pushes, deletes remote branches/tags, or pushes tags without being asked.
+
+Branch prefixes (short, kebab-case, e.g. `bugfix/faint-pencil-item-20`): `feature/`, `bugfix/`, `update/`, `docs/`, `refactor/`, `test/`, `chore/`, `hotfix/`.
+
 ## Keeping this file current
 
 When a change alters the architecture, the build/test commands, the scan flow, or user-facing behavior described here, update this file in the same task. That includes UI changes that add, remove or reroute a screen or a flow (e.g. a new `Screen` in `App.kt`, a new scan mode or review step), but not cosmetic ones like colors, spacing or copy. If the module layout, platform seams or scan flow change, also update `docs/architecture.svg` / `docs/scan-flow.svg`. Skip it for changes that don't affect what's written here.
