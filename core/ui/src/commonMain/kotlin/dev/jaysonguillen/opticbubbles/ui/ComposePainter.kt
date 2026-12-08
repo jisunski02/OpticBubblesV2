@@ -14,7 +14,7 @@ import dev.jaysonguillen.opticbubbles.sheet.Painter
 import dev.jaysonguillen.opticbubbles.sheet.TextAlign
 
 /** Draws the shared sheet artwork onto a Compose canvas; [pxPerMm] converts the sheet's millimetres to pixels. */
-internal class ComposePainter(private val scope: DrawScope, private val pxPerMm: Float, private val measurer: TextMeasurer) : Painter {
+class ComposePainter(private val scope: DrawScope, private val pxPerMm: Float, private val measurer: TextMeasurer) : Painter {
     override fun fillRect(x: Float, y: Float, w: Float, h: Float, color: Int) =
         scope.drawRect(Color(color), Offset(x * pxPerMm, y * pxPerMm), Size(w * pxPerMm, h * pxPerMm))
 
