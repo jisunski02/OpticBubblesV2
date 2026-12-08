@@ -42,9 +42,9 @@ Three modules: `:shared` (almost everything), `:androidApp` (Activity + camera),
 
 ## Git workflow
 
-`main` is protected: changes go through a branch and a pull request, and the owner merges. Claude may create branches, push them and open PRs, but never merges, force-pushes, deletes remote branches/tags, or pushes tags without being asked.
+`main` is protected: changes go through a branch and a pull request. There is no CI; tests are run locally. For every change: create a branch, make the change (updating affected tests), run the relevant test task locally, push the branch, open a PR, then **squash and merge** it with `gh pr merge --squash --delete-branch` once the local tests pass. The PR title becomes the squashed commit message, so write it in the branch-type style, e.g. `bugfix: ...`.
 
-PRs are merged with **squash and merge** (one commit per PR on `main`); the PR title becomes the commit message, so keep it in the same style as the branch type, e.g. `bugfix: ...`.
+Claude never uses merge-commit or rebase merges, force-pushes, deletes remote branches/tags other than the merged PR branch, or pushes tags without being asked. If local tests fail, stop and report instead of merging.
 
 Branch prefixes (short, kebab-case, e.g. `bugfix/faint-pencil-item-20`): `feature/`, `bugfix/`, `update/`, `docs/`, `refactor/`, `test/`, `chore/`, `hotfix/`.
 
