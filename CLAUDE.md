@@ -44,6 +44,8 @@ Three modules: `:shared` (almost everything), `:androidApp` (Activity + camera),
 
 `main` is protected: changes go through a branch and a pull request, and the owner merges. Claude may create branches, push them and open PRs, but never merges, force-pushes, deletes remote branches/tags, or pushes tags without being asked.
 
+PRs are merged with **squash and merge** (one commit per PR on `main`); the PR title becomes the commit message, so keep it in the same style as the branch type, e.g. `bugfix: ...`.
+
 Branch prefixes (short, kebab-case, e.g. `bugfix/faint-pencil-item-20`): `feature/`, `bugfix/`, `update/`, `docs/`, `refactor/`, `test/`, `chore/`, `hotfix/`.
 
 ## Keeping this file current
