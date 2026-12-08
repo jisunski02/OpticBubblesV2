@@ -36,7 +36,7 @@ A sheet's layout drives both PDF generation and reading. The reader finds the fo
 
 - **Android:** `./gradlew :androidApp:assembleDebug`. Debug builds may talk plain `http://` to `localhost` / `10.0.2.2` (the emulator's name for your computer); release builds need `https://`.
 - **iOS:** open [`iosApp/`](./iosApp) in Xcode and run it there.
-- **Desktop:** `./gradlew :desktopApp:run`. Packages: `packageDmg` / `packageDeb` build on macOS / Linux; the Windows `.msi` (`packageMsi`) has to be built on Windows.
+- **Desktop:** `./gradlew :desktopApp:run`. To run several copies side by side (for example to try a school's accounts together), give each its own folder: `OPTICBUBBLES_HOME=/tmp/teacher1 ./gradlew :desktopApp:run`. Packages: `packageDmg` / `packageDeb` build on macOS / Linux; the Windows `.msi` (`packageMsi`) has to be built on Windows.
 
 ## Running tests
 
