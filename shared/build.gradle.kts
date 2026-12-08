@@ -53,10 +53,13 @@ kotlin {
             implementation(libs.kotlinx.coroutines.test)
         }
         getByName("androidHostTest").dependencies {
+            implementation(libs.sqldelight.jvmDriver)
             implementation(libs.kotlinx.coroutines.test)
         }
         commonMain.dependencies {
             api(project(":core:sheet"))
+            api(libs.koin.core)
+            api(libs.koin.compose)
             api(project(":core:data"))
             api(project(":core:scan"))
             api(project(":core:ui"))

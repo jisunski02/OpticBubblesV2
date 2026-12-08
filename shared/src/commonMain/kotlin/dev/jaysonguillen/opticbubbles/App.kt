@@ -28,7 +28,9 @@ import dev.jaysonguillen.opticbubbles.data.AnswerKey
 import dev.jaysonguillen.opticbubbles.data.Repository
 import dev.jaysonguillen.opticbubbles.sheet.SheetSpec
 import kotlinx.coroutines.flow.first
+import dev.jaysonguillen.opticbubbles.di.ScannerQualifier
 import dev.jaysonguillen.opticbubbles.ui.AnalysisScreen
+import org.koin.compose.koinInject
 import dev.jaysonguillen.opticbubbles.ui.AssignScreen
 import dev.jaysonguillen.opticbubbles.ui.StudentScreen
 import dev.jaysonguillen.opticbubbles.ui.SheetSettingsScreen
@@ -89,15 +91,16 @@ private sealed interface Screen {
 
 @Composable
 fun App(
-    repo: Repository,
-    exporter: SheetExporter,
-    previewer: SheetPreviewer,
-    scanner: ScannerScreen,
-    annotator: ResultAnnotator,
-    transfer: DataTransfer = NoDataTransfer,
     /** A one-line note to show on the first screen, e.g. what a restore just did. */
     startMessage: String? = null,
 ) {
+    // Provided by the platform app through Koin (see platformModule).
+    val repo = koinInject<Repository>()
+    val exporter = koinInject<SheetExporter>()
+    val previewer = koinInject<SheetPreviewer>()
+    val scanner = koinInject<ScannerScreen>(ScannerQualifier)
+    val annotator = koinInject<ResultAnnotator>()
+    val transfer = koinInject<DataTransfer>()
     val passingMark by remember { repo.passingMark() }.collectAsState(DEFAULT_PASSING_MARK)
     val sheetHeader by remember { repo.sheetHeader() }.collectAsState(SheetHeader())
     OpticTheme {
