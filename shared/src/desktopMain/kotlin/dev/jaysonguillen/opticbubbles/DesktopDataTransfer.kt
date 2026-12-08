@@ -18,7 +18,7 @@ class DesktopDataTransfer(
     private val onUndoRestore: () -> Unit,
     private val now: () -> Long = System::currentTimeMillis,
 ) : DataTransfer {
-    private val folder: File get() = database.file.parentFile
+    private val folder: File get() = database.folder
     private val lastBackupFile: File get() = File(folder, LAST_BACKUP)
 
     /** What the app held just before the last restore. */
