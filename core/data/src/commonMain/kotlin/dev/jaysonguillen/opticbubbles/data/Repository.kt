@@ -34,7 +34,7 @@ private const val HEADER_LETTERS = "sheet.showLetters"
 /** A row put in from the server: its local id, and whether it was new here. */
 class Downloaded(val id: Long, val created: Boolean)
 
-class Repository(db: OpticBubblesDb, private val now: () -> Long) {
+class Repository(db: OpticBubblesDb, private val now: () -> Long, private val newId: () -> String = ::randomUuid) {
     private val q = db.schemaQueries
     private val tx = db
 
@@ -356,9 +356,42 @@ class Repository(db: OpticBubblesDb, private val now: () -> Long) {
         scanNo: Int? = null,
     ): Score {
         val score = Scoring.score(key, detected)
-        q.insertResult(studentId, subjectOf(classId), key.id, score.correct.toLong(), score.total.toLong(), detected, now(), image, nameImage, scanNo?.toLong(), classId)
+        val resultId = tx.insertReturningId {
+            q.insertResult(studentId, subjectOf(classId), key.id, score.correct.toLong(), score.total.toLong(), detected, now(), image, nameImage, scanNo?.toLong(), classId)
+        }
+        // A scan made from the school's answer key in the school's class goes to the school too; anything else stays on this device.
+        q.enqueueUpload(resultId, newId(), key.id, classId)
         return score
     }
+
+    // ---- Sending scans to the school's server -----------------------------------------------------------------------------
+
+    /** What still has to be sent for one scan: the whole sheet if [serverId] is null, otherwise just who it was named for. */
+    class PendingUpload(
+        val resultId: Long, val clientUuid: String, val serverId: String?, val sentStudent: String?,
+        val keyRemoteId: String, val classRemoteId: String, val studentRemoteId: String?,
+        val answers: String, val scannedAt: Long, val scanNo: Int?,
+    )
+
+    class UploadCounts(val waiting: Int, val failed: Int, val firstError: String?)
+
+    fun pendingUploads(): List<PendingUpload> = q.selectPendingUploads { resultId, clientUuid, serverId, sentStudent, keyRemote, classRemote, studentRemote, answers, scannedAt, scanNo ->
+        PendingUpload(resultId, clientUuid, serverId, sentStudent, keyRemote, classRemote, studentRemote, answers, scannedAt, scanNo?.toInt())
+    }.executeAsList()
+
+    fun uploadCounts(): Flow<UploadCounts> = combine(
+        q.countWaitingUploads().asFlow().mapToOneOrNull(Dispatchers.Default),
+        q.countFailedUploads().asFlow().mapToOneOrNull(Dispatchers.Default),
+    ) { waiting, failed ->
+        UploadCounts((waiting ?: 0L).toInt(), (failed ?: 0L).toInt(), q.selectFirstUploadError().executeAsOneOrNull())
+    }
+
+    fun markUploaded(resultId: Long, serverId: String, sentStudent: String?) = q.markUploaded(serverId, sentStudent, resultId)
+    fun markAssigned(resultId: Long, sentStudent: String) = q.markAssigned(sentStudent, resultId)
+    fun markUploadFailed(resultId: Long, reason: String) = q.markUploadFailed(reason, resultId)
+
+    /** Lets scans the server refused be tried again. */
+    fun retryFailedUploads() = q.clearUploadErrors()
 
     /** Gives an unassigned sheet to a student. */
     fun assignResult(resultId: Long, studentId: Long) = q.assignResult(studentId, resultId)

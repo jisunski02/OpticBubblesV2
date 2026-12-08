@@ -17,6 +17,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -135,6 +136,7 @@ private fun SignedInCard(session: SessionManager, repository: Repository, state:
         }
     }
     DownloadCard(session, repository, enabled = !state.offline)
+    UploadCard(session, repository)
     problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     OutlinedButton(
         onClick = {
@@ -197,3 +199,46 @@ private fun DownloadCard(session: SessionManager, repository: Repository, enable
         }
     }
 }
+
+/** The scans waiting to go to the school, with a way to send them now or to try again the ones the server refused. */
+@Composable
+private fun UploadCard(session: SessionManager, repository: Repository) {
+    val counts by remember { repository.uploadCounts() }.collectAsState(null)
+    var working by remember { mutableStateOf(false) }
+    var report by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    val current = counts ?: return
+    if (current.waiting == 0 && current.failed == 0 && report == null) return
+    AppCard {
+        Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Scans for your school", style = MaterialTheme.typography.titleMedium)
+            Text(uploadStatus(current.waiting, current.failed), style = MaterialTheme.typography.bodyMedium)
+            current.firstError?.let { Text("The school said: $it", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            report?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+            Button(
+                onClick = {
+                    working = true
+                    scope.launch {
+                        try {
+                            val sent = ScanUploader(session, repository).run()
+                            report = if (sent.stoppedEarly) "Couldn't reach the school. The rest will be sent when it can." else "Sent."
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } finally {
+                            working = false
+                        }
+                    }
+                },
+                enabled = !working && current.waiting > 0,
+                modifier = Modifier.fillMaxWidth().height(48.dp),
+            ) { Text(if (working) "Sending…" else "Send now") }
+            if (current.failed > 0) OutlinedButton(onClick = { repository.retryFailedUploads() }, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("Try the refused ones again") }
+        }
+    }
+}
+
+fun uploadStatus(waiting: Int, failed: Int): String = buildList {
+    if (waiting > 0) add("$waiting ${if (waiting == 1) "scan is" else "scans are"} waiting to be sent.")
+    if (failed > 0) add("$failed ${if (failed == 1) "scan was" else "scans were"} refused by the school and ${if (failed == 1) "is" else "are"} kept on this device.")
+    if (isEmpty()) add("Everything has been sent.")
+}.joinToString(" ")
