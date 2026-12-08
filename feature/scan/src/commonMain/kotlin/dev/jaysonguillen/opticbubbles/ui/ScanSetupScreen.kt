@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.Groups
@@ -62,13 +61,13 @@ fun ScanSetupScreen(repo: Repository, subjectId: Long, classId: Long, onStart: (
                     onClick = { onStart(if (wholeClass) null else studentId, keyId!!) },
                     modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp).height(52.dp),
                 ) {
-                    Icon(Icons.Rounded.CameraAlt, null, Modifier.size(20.dp))
+                    Icon(scanIcon(), null, Modifier.size(20.dp))
                     Spacer(Modifier.width(8.dp))
                     Text(
                         when {
                             keyId == null -> "Pick an answer key"
                             !wholeClass && studentId == null -> "Pick a student"
-                            else -> "Open camera"
+                            else -> if (LocalScanFromFiles.current) "Choose pictures to scan" else "Open camera"
                         },
                     )
                 }

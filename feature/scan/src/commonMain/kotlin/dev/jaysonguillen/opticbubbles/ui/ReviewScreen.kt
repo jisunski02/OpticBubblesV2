@@ -149,7 +149,7 @@ fun ReviewScreen(
                             )
                             Text(
                                 "Item${if (capture.doubtful.size == 1) "" else "s"} ${capture.doubtful.sorted().joinToString(", ") { "${it + 1}" }} " +
-                                    "${if (capture.doubtful.size == 1) "is" else "are"} boxed in amber on the sheet. The score counts what the camera read; look at the paper, and fix any item in the Item list or rescan if it read wrongly.",
+                                    "${if (capture.doubtful.size == 1) "is" else "are"} boxed in amber on the sheet. The score counts what the scan read; look at the paper, and fix any item in the Item list or rescan if it read wrongly.",
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.9f),
                             )
                         }
@@ -184,7 +184,7 @@ fun ReviewScreen(
                 Column(Modifier.padding(top = 8.dp, start = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text("All ${k.spec.questions} items", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "Each item is tagged with what the camera read. Tap a letter to correct an item" +
+                        "Each item is tagged with what the scan read. Tap a letter to correct an item" +
                             (if (edited > 0) " ($edited edited)" else "") + ", or tap Rescan if the whole sheet looks misread.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,

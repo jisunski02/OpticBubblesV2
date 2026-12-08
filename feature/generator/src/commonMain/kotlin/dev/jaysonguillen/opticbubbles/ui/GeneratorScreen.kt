@@ -87,7 +87,7 @@ fun GeneratorScreen(exporter: SheetExporter, onPreview: (SheetSpec, String) -> U
                 Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
                     Icon(Icons.Rounded.Info, null, tint = MaterialTheme.colorScheme.onTertiaryContainer)
                     Text(
-                        "Print at 100% scale (\"Actual size\"), not \"Fit to page\". The four corner squares must stay square so the camera can find the sheet.",
+                        "Print at 100% scale (\"Actual size\"), not \"Fit to page\". The four corner squares must stay square so the scanner can find the sheet.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onTertiaryContainer,
                     )
