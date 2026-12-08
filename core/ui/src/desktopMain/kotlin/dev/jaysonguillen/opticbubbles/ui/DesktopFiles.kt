@@ -4,10 +4,18 @@ import java.awt.FileDialog
 import java.awt.Frame
 import java.io.File
 
-/** The desktop's own open and save dialogs. Both block until the teacher answers, so call them from a click handler. */
-object DesktopFiles {
+/** Asks the teacher for files. The real one is [DesktopFiles]; tests use one that answers straight away. */
+interface FileChooser {
     /** Lets the teacher choose files; [extensions] (without dots) narrows what is offered. Empty if they cancel. */
-    fun open(title: String, extensions: List<String> = emptyList(), multiple: Boolean = false): List<File> {
+    fun open(title: String, extensions: List<String> = emptyList(), multiple: Boolean = false): List<File>
+
+    /** Asks where to save a file called [suggestedName]. Null if they cancel. */
+    fun save(title: String, suggestedName: String): File?
+}
+
+/** The desktop's own open and save dialogs. Both block until the teacher answers, so call them from a click handler. */
+object DesktopFiles : FileChooser {
+    override fun open(title: String, extensions: List<String>, multiple: Boolean): List<File> {
         val dialog = FileDialog(null as Frame?, title, FileDialog.LOAD)
         dialog.isMultipleMode = multiple
         if (extensions.isNotEmpty()) {
@@ -21,8 +29,7 @@ object DesktopFiles {
         return dialog.files?.takeIf { it.isNotEmpty() }?.toList() ?: dialog.file?.let { listOf(File(folder, it)) } ?: emptyList()
     }
 
-    /** Asks where to save a file called [suggestedName]. Null if they cancel. */
-    fun save(title: String, suggestedName: String): File? {
+    override fun save(title: String, suggestedName: String): File? {
         val dialog = FileDialog(null as Frame?, title, FileDialog.SAVE)
         dialog.file = suggestedName
         dialog.isVisible = true
