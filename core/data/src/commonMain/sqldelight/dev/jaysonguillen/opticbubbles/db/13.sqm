@@ -1,0 +1,11 @@
+-- v13 -> v14: scans waiting to go to the school's server. A scan made from a downloaded answer key in a downloaded class is queued here with an id
+-- made on this device, so sending it again after a dropped connection can never make a second copy. serverId is filled in once the server has it;
+-- sentStudent is the server's id of the student it was sent for (null if unnamed), so naming it later is sent as a separate step; error holds why the
+-- server refused it, so it isn't tried again until the teacher asks.
+CREATE TABLE scanUpload (
+    resultId INTEGER NOT NULL PRIMARY KEY REFERENCES scanResult(id) ON DELETE CASCADE,
+    clientUuid TEXT NOT NULL UNIQUE,
+    serverId TEXT,
+    sentStudent TEXT,
+    error TEXT
+);

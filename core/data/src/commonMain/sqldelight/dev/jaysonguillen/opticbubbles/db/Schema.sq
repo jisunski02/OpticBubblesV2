@@ -116,6 +116,15 @@ CREATE TABLE remoteKey (
     keyId INTEGER NOT NULL UNIQUE REFERENCES answerKey(id) ON DELETE CASCADE
 );
 
+-- Scans waiting to go to the school's server (see 13.sqm).
+CREATE TABLE scanUpload (
+    resultId INTEGER NOT NULL PRIMARY KEY REFERENCES scanResult(id) ON DELETE CASCADE,
+    clientUuid TEXT NOT NULL UNIQUE,
+    serverId TEXT,
+    sentStudent TEXT,
+    error TEXT
+);
+
 CREATE INDEX preset_part ON boardPresetPart(presetId);
 CREATE INDEX class_subject ON classGroup(subjectId);
 CREATE INDEX student_class ON student(classId);
@@ -349,3 +358,43 @@ SELECT keyId FROM remoteKey WHERE remoteId = ?;
 
 insertRemoteKey:
 INSERT INTO remoteKey(remoteId, keyId) VALUES (?, ?);
+
+enqueueUpload:
+INSERT INTO scanUpload(resultId, clientUuid)
+SELECT ?, ? WHERE EXISTS (SELECT 1 FROM remoteKey WHERE keyId = ?) AND EXISTS (SELECT 1 FROM remoteClass WHERE classId = ?);
+
+-- Scans that still need something sent: not on the server yet, or named since it was sent. Ones the server refused wait until asked again.
+selectPendingUploads:
+SELECT u.resultId, u.clientUuid, u.serverId, u.sentStudent, rk.remoteId AS keyRemote, rc.remoteId AS classRemote, rs.remoteId AS studentRemote,
+       r.answers, r.scannedAt, r.scanNo
+FROM scanUpload u
+JOIN scanResult r ON r.id = u.resultId
+JOIN remoteKey rk ON rk.keyId = r.keyId
+JOIN remoteClass rc ON rc.classId = r.classId
+LEFT JOIN remoteStudent rs ON rs.studentId = r.studentId AND rs.classId = r.classId
+WHERE u.error IS NULL AND (u.serverId IS NULL OR (rs.remoteId IS NOT NULL AND rs.remoteId IS NOT u.sentStudent))
+ORDER BY u.resultId;
+
+countWaitingUploads:
+SELECT COUNT(*) FROM scanUpload u
+JOIN scanResult r ON r.id = u.resultId
+LEFT JOIN remoteStudent rs ON rs.studentId = r.studentId AND rs.classId = r.classId
+WHERE u.error IS NULL AND (u.serverId IS NULL OR (rs.remoteId IS NOT NULL AND rs.remoteId IS NOT u.sentStudent));
+
+countFailedUploads:
+SELECT COUNT(*) FROM scanUpload WHERE error IS NOT NULL;
+
+selectFirstUploadError:
+SELECT error FROM scanUpload WHERE error IS NOT NULL ORDER BY resultId LIMIT 1;
+
+markUploaded:
+UPDATE scanUpload SET serverId = ?, sentStudent = ?, error = NULL WHERE resultId = ?;
+
+markAssigned:
+UPDATE scanUpload SET sentStudent = ?, error = NULL WHERE resultId = ?;
+
+markUploadFailed:
+UPDATE scanUpload SET error = ? WHERE resultId = ?;
+
+clearUploadErrors:
+UPDATE scanUpload SET error = NULL;

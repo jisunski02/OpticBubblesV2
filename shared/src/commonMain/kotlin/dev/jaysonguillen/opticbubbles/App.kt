@@ -52,6 +52,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.produceState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flow
+import dev.jaysonguillen.opticbubbles.ui.ScanUploader
 import kotlin.time.Clock
 import dev.jaysonguillen.opticbubbles.ui.AccountScreen
 import dev.jaysonguillen.opticbubbles.navigation.ExamineeRoute
@@ -136,6 +139,15 @@ fun App(
         while (signedIn) {
             delay(POLICY_REFRESH_MILLIS)
             try { session.refreshAccount() } catch (cancelled: CancellationException) { throw cancelled } catch (offline: Exception) { }
+        }
+    }
+    // Scans made from the school's answer keys go to the school on their own: as soon as one is saved, and again every minute while any are waiting.
+    val sending = access is Access.Allowed
+    LaunchedEffect(sending, repo) {
+        if (!sending) return@LaunchedEffect
+        val everyMinute = flow { while (true) { emit(Unit); delay(60_000) } }
+        combine(repo.uploadCounts(), everyMinute) { counts, _ -> counts }.collect { counts ->
+            if (counts.waiting > 0) ScanUploader(session, repo).run()
         }
     }
     val passingMark by remember { repo.passingMark() }.collectAsState(DEFAULT_PASSING_MARK)

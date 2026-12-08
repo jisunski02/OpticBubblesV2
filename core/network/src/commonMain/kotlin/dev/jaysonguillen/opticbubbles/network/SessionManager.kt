@@ -41,7 +41,7 @@ sealed interface SessionState {
 class SessionManager(
     engine: HttpClientEngine,
     private val store: SessionStore,
-    private val device: DeviceInfo,
+    val device: DeviceInfo,
 ) {
     private val http = HttpClient(engine) {
         expectSuccess = false
