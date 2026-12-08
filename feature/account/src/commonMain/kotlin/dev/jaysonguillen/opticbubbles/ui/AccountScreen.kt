@@ -1,0 +1,157 @@
+package dev.jaysonguillen.opticbubbles.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import dev.jaysonguillen.opticbubbles.network.Account
+import dev.jaysonguillen.opticbubbles.network.SessionManager
+import dev.jaysonguillen.opticbubbles.network.SessionState
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+
+/** Signing in to the school's server, and once signed in, who you are and what you may do. Signing in is optional: the app works without it. */
+@Composable
+fun AccountScreen(session: SessionManager, onBack: () -> Unit) {
+    val state by session.state.collectAsState()
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = { OpticTopBar("School account", subtitle = "Optional", onBack = onBack) },
+    ) { padding ->
+        Column(
+            Modifier.fillMaxSize().padding(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding()).verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            when (val current = state) {
+                is SessionState.SignedOut -> SignInForm(session, signedOutNotice(current.reason))
+                is SessionState.SignedIn -> SignedInCard(session, current)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SignInForm(session: SessionManager, notice: String?) {
+    var server by remember { mutableStateOf("") }
+    var school by remember { mutableStateOf("") }
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var working by remember { mutableStateOf(false) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    val ready = server.isNotBlank() && school.isNotBlank() && email.isNotBlank() && password.isNotEmpty() && !working
+
+    AppCard {
+        Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Sign in to your school", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "Your school gives you the server address, a school name and an account. Everything you do now keeps working without signing in.",
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            (notice ?: problem)?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
+            OutlinedTextField(server, { server = it }, Modifier.fillMaxWidth(), label = { Text("Server address") }, placeholder = { Text("https://school.example") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
+            OutlinedTextField(school, { school = it }, Modifier.fillMaxWidth(), label = { Text("School") }, singleLine = true)
+            OutlinedTextField(email, { email = it }, Modifier.fillMaxWidth(), label = { Text("Email") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email))
+            OutlinedTextField(password, { password = it }, Modifier.fillMaxWidth(), label = { Text("Password") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
+            Button(
+                onClick = {
+                    working = true
+                    problem = null
+                    scope.launch {
+                        try {
+                            session.signIn(server, school, email, password)
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (failure: Exception) {
+                            problem = signInProblem(failure)
+                        } finally {
+                            working = false
+                        }
+                    }
+                },
+                enabled = ready,
+                modifier = Modifier.fillMaxWidth().height(48.dp),
+            ) { Text(if (working) "Signing in…" else "Sign in") }
+        }
+    }
+}
+
+@Composable
+private fun SignedInCard(session: SessionManager, state: SessionState.SignedIn) {
+    val account: Account = state.account
+    var working by remember { mutableStateOf(false) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+
+    AppCard {
+        Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(account.school.name, style = MaterialTheme.typography.titleLarge)
+            Text("${account.user.name} · ${roleLabel(account.user.role)}", style = MaterialTheme.typography.bodyLarge)
+            Text(account.user.email, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(state.serverUrl, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (state.offline) {
+                Text("Offline: showing what was saved the last time you were connected.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+            }
+            if (account.policy.status != "active") {
+                Text("This account is ${account.policy.status}.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+    }
+    AppCard {
+        Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("What you can do", style = MaterialTheme.typography.titleMedium)
+            if (account.policy.capabilities.isEmpty()) Text("Nothing has been switched on for you.", style = MaterialTheme.typography.bodyMedium)
+            for ((id, capability) in account.policy.capabilities.entries.sortedBy { it.key }.map { it.key to it.value }) {
+                val note = when {
+                    !capability.allowed -> "Off"
+                    capability.requiresApproval -> "On, needs approval"
+                    else -> "On"
+                }
+                Text("${capabilityLabel(id)}: $note", style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+    }
+    problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    OutlinedButton(
+        onClick = {
+            working = true
+            problem = null
+            scope.launch {
+                try {
+                    session.refreshAccount()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    problem = signInProblem(failure)
+                } finally {
+                    working = false
+                }
+            }
+        },
+        enabled = !working,
+        modifier = Modifier.fillMaxWidth().height(48.dp),
+    ) { Text("Refresh") }
+    Button(onClick = { scope.launch { session.signOut() } }, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("Sign out") }
+}

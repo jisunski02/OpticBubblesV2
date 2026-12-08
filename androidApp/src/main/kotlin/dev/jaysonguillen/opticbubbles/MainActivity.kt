@@ -2,6 +2,11 @@ package dev.jaysonguillen.opticbubbles
 
 import android.net.Uri
 import android.os.Bundle
+import dev.jaysonguillen.opticbubbles.network.AndroidSecretStorage
+import dev.jaysonguillen.opticbubbles.network.DeviceInfo
+import dev.jaysonguillen.opticbubbles.network.SecureSessionStore
+import dev.jaysonguillen.opticbubbles.network.SessionManager
+import dev.jaysonguillen.opticbubbles.network.defaultHttpEngine
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -70,7 +75,9 @@ class MainActivity : ComponentActivity() {
             startUndoRestore = ::undoRestore,
             launchTextPicker = { onText -> textWanted = onText; textPicker.launch(arrayOf("text/*", "application/csv", "application/vnd.ms-excel")) },
         )
+        val session = SessionManager(defaultHttpEngine(), SecureSessionStore(AndroidSecretStorage(this)), DeviceInfo("android", android.os.Build.MODEL ?: "Android", "1.0"))
         setContent {
+            androidx.compose.runtime.LaunchedEffect(Unit) { session.restore() }
             if (restoring) {
                 OpticTheme {
                     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -92,6 +99,7 @@ class MainActivity : ComponentActivity() {
                                 ResultImage.render(SheetLayout.build(key.spec), pages, key, answers, doubtful)
                             },
                             transfer = transfer,
+                            session = session,
                         ),
                     ) {
                         App(startMessage = notice)

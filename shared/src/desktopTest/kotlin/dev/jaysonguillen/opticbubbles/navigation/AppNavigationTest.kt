@@ -6,6 +6,12 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.printToString
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respond
+import io.ktor.http.HttpStatusCode
+import dev.jaysonguillen.opticbubbles.network.DeviceInfo
+import dev.jaysonguillen.opticbubbles.network.InMemorySessionStore
+import dev.jaysonguillen.opticbubbles.network.SessionManager
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -71,6 +77,7 @@ class AppNavigationTest {
                 scanner = scanner,
                 annotator = { _, _, _, _ -> null },
                 transfer = NoDataTransfer,
+                session = SessionManager(MockEngine { respond("", HttpStatusCode.NotFound) }, InMemorySessionStore(), DeviceInfo("desktop", "Test", "1")),
             ),
         ) { App(startMessage) }
       }
@@ -150,6 +157,7 @@ class AppNavigationTest {
         val shortcuts: List<Pair<String, () -> Unit>> = listOf(
             "Answer sheets and grading" to { onNodeWithContentDescription("Sheet settings").performClick() },
             "Keep your records safe" to { onNodeWithContentDescription("Backup and restore").performClick() },
+            "Sign in to your school" to { onNodeWithContentDescription("School account").performClick() },
             "Exams with several parts, passed on a general average" to { onNodeWithText("Board exams").performClick() },
         )
         for ((marker, open) in shortcuts) {

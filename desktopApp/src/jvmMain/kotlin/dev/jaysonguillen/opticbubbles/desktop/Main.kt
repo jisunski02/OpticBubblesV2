@@ -37,6 +37,12 @@ import dev.jaysonguillen.opticbubbles.ui.theme.OpticTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.compose.runtime.LaunchedEffect
+import dev.jaysonguillen.opticbubbles.network.DeviceInfo
+import dev.jaysonguillen.opticbubbles.network.FileSecretStorage
+import dev.jaysonguillen.opticbubbles.network.SecureSessionStore
+import dev.jaysonguillen.opticbubbles.network.SessionManager
+import dev.jaysonguillen.opticbubbles.network.defaultHttpEngine
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -82,6 +88,11 @@ fun main() = application {
             DesktopDataTransfer(database, DesktopFiles, onRestoreFile = { swapIn(it, deleteWhenDone = false) }, onUndoRestore = ::undoRestore)
         }
 
+        val session = remember {
+            SessionManager(defaultHttpEngine(), SecureSessionStore(FileSecretStorage(FileSecretStorage.defaultFile())), DeviceInfo("desktop", System.getProperty("os.name") ?: "Desktop", "1.0"))
+        }
+        LaunchedEffect(Unit) { session.restore() }
+
         if (restoring) {
             OpticTheme {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -102,6 +113,7 @@ fun main() = application {
                         scanner = { request -> DesktopScannerScreen(request) },
                         annotator = DesktopResultAnnotator,
                         transfer = transfer,
+                        session = session,
                     ),
                 ) {
                     App(startMessage = notice)

@@ -10,6 +10,12 @@ import dev.jaysonguillen.opticbubbles.ui.ResultAnnotator
 import dev.jaysonguillen.opticbubbles.ui.ScannerScreen
 import dev.jaysonguillen.opticbubbles.ui.SheetExporter
 import dev.jaysonguillen.opticbubbles.ui.SheetPreviewer
+import dev.jaysonguillen.opticbubbles.network.DeviceInfo
+import dev.jaysonguillen.opticbubbles.network.InMemorySessionStore
+import dev.jaysonguillen.opticbubbles.network.SessionManager
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respond
+import io.ktor.http.HttpStatusCode
 import org.koin.dsl.koinApplication
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -28,9 +34,10 @@ class PlatformModuleTest {
     private val scanner: ScannerScreen = { }
     private val annotator = ResultAnnotator { _, _, _, _ -> ByteArray(0) }
     private val transfer: DataTransfer = NoDataTransfer
+    private val session = SessionManager(MockEngine { respond("", HttpStatusCode.NotFound) }, InMemorySessionStore(), DeviceInfo("android", "Test", "1"))
 
     private fun koinWith(repository: () -> Repository) = koinApplication {
-        modules(platformModule(repository, exporter, previewer, scanner, annotator, transfer))
+        modules(platformModule(repository, exporter, previewer, scanner, annotator, transfer, session))
     }.koin
 
     @Test
@@ -41,6 +48,7 @@ class PlatformModuleTest {
         assertSame(scanner, koin.get<ScannerScreen>(ScannerQualifier))
         assertSame(annotator, koin.get<ResultAnnotator>())
         assertSame(transfer, koin.get<DataTransfer>())
+        assertSame(session, koin.get<SessionManager>())
     }
 
     @Test

@@ -40,7 +40,10 @@ import dev.jaysonguillen.opticbubbles.navigation.BoardPresetEditorRoute
 import dev.jaysonguillen.opticbubbles.navigation.BoardPresetsRoute
 import dev.jaysonguillen.opticbubbles.navigation.BoardSetupRoute
 import dev.jaysonguillen.opticbubbles.navigation.ClassRoute
+import dev.jaysonguillen.opticbubbles.navigation.AccountRoute
 import dev.jaysonguillen.opticbubbles.navigation.DataRoute
+import dev.jaysonguillen.opticbubbles.network.SessionManager
+import dev.jaysonguillen.opticbubbles.ui.AccountScreen
 import dev.jaysonguillen.opticbubbles.navigation.ExamineeRoute
 import dev.jaysonguillen.opticbubbles.navigation.GeneratorRoute
 import dev.jaysonguillen.opticbubbles.navigation.KeyEditorRoute
@@ -110,6 +113,7 @@ fun App(
     val scanner = appInject<ScannerScreen>(ScannerQualifier)
     val annotator = appInject<ResultAnnotator>()
     val transfer = appInject<DataTransfer>()
+    val session = appInject<SessionManager>()
     val passingMark by remember { repo.passingMark() }.collectAsState(DEFAULT_PASSING_MARK)
     val sheetHeader by remember { repo.sheetHeader() }.collectAsState(SheetHeader())
     OpticTheme {
@@ -154,6 +158,7 @@ fun App(
                             onOpen = { subjectTab = 0; push(SubjectRoute(it.id, it.name)) },
                             onGenerator = { push(GeneratorRoute) },
                             onData = { push(DataRoute) },
+                            onAccount = { push(AccountRoute) },
                             onSheetSettings = { push(SheetSettingsRoute) },
                             onBoardExams = { push(BoardExamsRoute) },
                             backupOverdue = transfer.available && transfer.backupOverdue(),
@@ -161,6 +166,7 @@ fun App(
                         )
                     }
                     composable<DataRoute> { DataScreen(transfer, onBack = ::pop) }
+                    composable<AccountRoute> { AccountScreen(session, onBack = ::pop) }
                     composable<SheetSettingsRoute> { SheetSettingsScreen(repo, onBack = ::pop) }
                     composable<BoardExamsRoute> {
                         BoardExamsScreen(repo, onOpen = { boardTab = 0; push(BoardExamRoute(it.id, it.name)) }, onNew = { push(BoardSetupRoute) }, onBack = ::pop)

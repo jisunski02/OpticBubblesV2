@@ -13,44 +13,52 @@
   <!-- features -->
   <rect x="30" y="126" width="700" height="96" rx="10" fill="#f5f3ff" stroke="#8b5cf6" stroke-width="1.5"/>
   <text x="46" y="146" font-weight="bold" fill="#5b21b6">feature modules (screens)</text>
-  <rect x="42" y="156" width="124" height="54" rx="6" fill="#fff" stroke="#a78bfa"/>
-  <text x="104" y="178" text-anchor="middle" font-weight="bold" fill="#1e293b">:feature:subjects</text>
-  <text x="104" y="196" text-anchor="middle" fill="#475569" font-size="11">subjects, classes, students</text>
-  <rect x="174" y="156" width="124" height="54" rx="6" fill="#fff" stroke="#a78bfa"/>
-  <text x="236" y="178" text-anchor="middle" font-weight="bold" fill="#1e293b">:feature:board</text>
-  <text x="236" y="196" text-anchor="middle" fill="#475569" font-size="11">board exams, presets</text>
-  <rect x="306" y="156" width="124" height="54" rx="6" fill="#fff" stroke="#a78bfa"/>
-  <text x="368" y="178" text-anchor="middle" font-weight="bold" fill="#1e293b">:feature:scan</text>
-  <text x="368" y="196" text-anchor="middle" fill="#475569" font-size="11">scan, review, assign</text>
-  <rect x="438" y="156" width="124" height="54" rx="6" fill="#fff" stroke="#a78bfa"/>
-  <text x="500" y="178" text-anchor="middle" font-weight="bold" fill="#1e293b">:feature:generator</text>
-  <text x="500" y="196" text-anchor="middle" fill="#475569" font-size="11">sheets, answer keys</text>
-  <rect x="570" y="156" width="148" height="54" rx="6" fill="#fff" stroke="#a78bfa"/>
-  <text x="644" y="178" text-anchor="middle" font-weight="bold" fill="#1e293b">:feature:data</text>
-  <text x="644" y="196" text-anchor="middle" fill="#475569" font-size="11">backup and restore</text>
+  <!--F-->
+  <rect x="42" y="156" width="107" height="54" rx="6" fill="#fff" stroke="#a78bfa"/>
+  <text x="95" y="178" text-anchor="middle" font-weight="bold" font-size="12" fill="#1e293b">:feature:subjects</text>
+  <text x="95" y="196" text-anchor="middle" fill="#475569" font-size="10">subjects, classes, students</text>
+  <rect x="155" y="156" width="107" height="54" rx="6" fill="#fff" stroke="#a78bfa"/>
+  <text x="208" y="178" text-anchor="middle" font-weight="bold" font-size="12" fill="#1e293b">:feature:board</text>
+  <text x="208" y="196" text-anchor="middle" fill="#475569" font-size="10">board exams, presets</text>
+  <rect x="268" y="156" width="107" height="54" rx="6" fill="#fff" stroke="#a78bfa"/>
+  <text x="321" y="178" text-anchor="middle" font-weight="bold" font-size="12" fill="#1e293b">:feature:scan</text>
+  <text x="321" y="196" text-anchor="middle" fill="#475569" font-size="10">scan, review, assign</text>
+  <rect x="381" y="156" width="107" height="54" rx="6" fill="#fff" stroke="#a78bfa"/>
+  <text x="434" y="178" text-anchor="middle" font-weight="bold" font-size="12" fill="#1e293b">:feature:generator</text>
+  <text x="434" y="196" text-anchor="middle" fill="#475569" font-size="10">sheets, answer keys</text>
+  <rect x="494" y="156" width="107" height="54" rx="6" fill="#fff" stroke="#a78bfa"/>
+  <text x="547" y="178" text-anchor="middle" font-weight="bold" font-size="12" fill="#1e293b">:feature:data</text>
+  <text x="547" y="196" text-anchor="middle" fill="#475569" font-size="10">backup and restore</text>
+  <rect x="607" y="156" width="107" height="54" rx="6" fill="#fff" stroke="#a78bfa"/>
+  <text x="660" y="178" text-anchor="middle" font-weight="bold" font-size="12" fill="#1e293b">:feature:account</text>
+  <text x="660" y="196" text-anchor="middle" fill="#475569" font-size="10">sign in to the school</text>
 
   <!-- core -->
   <rect x="30" y="250" width="700" height="96" rx="10" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.5"/>
   <text x="46" y="270" font-weight="bold" fill="#1e40af">core modules</text>
-  <rect x="42" y="280" width="160" height="56" rx="6" fill="#fff" stroke="#60a5fa"/>
-  <text x="122" y="302" text-anchor="middle" font-weight="bold" fill="#1e293b">:core:ui</text>
-  <text x="122" y="320" text-anchor="middle" fill="#475569" font-size="11">theme, components, dialogs</text>
-  <rect x="216" y="280" width="160" height="56" rx="6" fill="#fff" stroke="#60a5fa"/>
-  <text x="296" y="302" text-anchor="middle" font-weight="bold" fill="#1e293b">:core:scan</text>
-  <text x="296" y="320" text-anchor="middle" fill="#475569" font-size="11">SheetReader, AnswerReader</text>
-  <rect x="390" y="280" width="160" height="56" rx="6" fill="#fff" stroke="#60a5fa"/>
-  <text x="470" y="302" text-anchor="middle" font-weight="bold" fill="#1e293b">:core:data</text>
-  <text x="470" y="320" text-anchor="middle" fill="#475569" font-size="11">Repository, SQLDelight, scoring</text>
-  <rect x="564" y="280" width="154" height="56" rx="6" fill="#fff" stroke="#60a5fa"/>
-  <text x="641" y="302" text-anchor="middle" font-weight="bold" fill="#1e293b">:core:sheet</text>
-  <text x="641" y="320" text-anchor="middle" fill="#475569" font-size="11">layout, sheet code, painters</text>
+  <!--C-->
+  <rect x="42" y="280" width="130" height="56" rx="6" fill="#fff" stroke="#60a5fa"/>
+  <text x="107" y="302" text-anchor="middle" font-weight="bold" font-size="12" fill="#1e293b">:core:ui</text>
+  <text x="107" y="320" text-anchor="middle" fill="#475569" font-size="10">theme, components</text>
+  <rect x="178" y="280" width="130" height="56" rx="6" fill="#fff" stroke="#60a5fa"/>
+  <text x="243" y="302" text-anchor="middle" font-weight="bold" font-size="12" fill="#1e293b">:core:scan</text>
+  <text x="243" y="320" text-anchor="middle" fill="#475569" font-size="10">SheetReader, AnswerReader</text>
+  <rect x="314" y="280" width="130" height="56" rx="6" fill="#fff" stroke="#60a5fa"/>
+  <text x="379" y="302" text-anchor="middle" font-weight="bold" font-size="12" fill="#1e293b">:core:data</text>
+  <text x="379" y="320" text-anchor="middle" fill="#475569" font-size="10">Repository, scoring</text>
+  <rect x="450" y="280" width="130" height="56" rx="6" fill="#fff" stroke="#60a5fa"/>
+  <text x="515" y="302" text-anchor="middle" font-weight="bold" font-size="12" fill="#1e293b">:core:sheet</text>
+  <text x="515" y="320" text-anchor="middle" fill="#475569" font-size="10">layout, sheet code</text>
+  <rect x="586" y="280" width="130" height="56" rx="6" fill="#fff" stroke="#60a5fa"/>
+  <text x="651" y="302" text-anchor="middle" font-weight="bold" font-size="12" fill="#1e293b">:core:network</text>
+  <text x="651" y="320" text-anchor="middle" fill="#475569" font-size="10">Ktor, sign-in, session</text>
 
   <line x1="380" y1="100" x2="380" y2="124" stroke="#475569" stroke-width="1.5" marker-end="url(#a)"/>
   <line x1="380" y1="222" x2="380" y2="248" stroke="#475569" stroke-width="1.5" marker-end="url(#a)"/>
 
   <!-- platform interfaces band -->
   <rect x="150" y="368" width="460" height="34" rx="6" fill="#fef3c7" stroke="#d97706"/>
-  <text x="380" y="389" text-anchor="middle" fill="#78350f">Injected into App: ScannerScreen · ResultAnnotator · SheetExporter · SheetPreviewer · DataTransfer</text>
+  <text x="380" y="389" text-anchor="middle" fill="#78350f">Injected into App: ScannerScreen · ResultAnnotator · SheetExporter · SheetPreviewer · DataTransfer · SessionManager</text>
 
   <!-- android -->
   <rect x="30" y="426" width="222" height="86" rx="10" fill="#ecfdf5" stroke="#10b981" stroke-width="1.5"/>
