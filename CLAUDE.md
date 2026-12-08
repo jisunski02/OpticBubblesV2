@@ -66,6 +66,8 @@ Branch prefixes (short, kebab-case, e.g. `bugfix/faint-pencil-item-20`): `featur
 
 ## Keeping this file current
 
+**Keep `README.md` current too, in the same change**, whenever something it describes changes: the platforms, the module list, how to run the apps, how to run the tests, or what the app does or doesn't connect to. A change that touches those is not finished until the README says so.
+
 When a change alters the architecture, the build/test commands, the scan flow, or user-facing behavior described here, update this file in the same task. That includes UI changes that add, remove or reroute a screen or a flow (e.g. a new `Screen` in `App.kt`, a new scan mode or review step), but not cosmetic ones like colors, spacing or copy. If the module layout, platform seams or scan flow change, also update `docs/architecture.svg` / `docs/scan-flow.svg`. Skip it for changes that don't affect what's written here.
 
 ## Notes

@@ -1,14 +1,29 @@
 # OpticBubbles
 
-A teacher's app that generates bubble answer sheets (PDF), scans filled-in sheets with the camera or from a photo, scores them against an answer key, and keeps results per subject, class and student.
+A teacher's app that generates bubble answer sheets (PDF), scans filled-in sheets with the camera or from a picture, scores them against an answer key, and keeps results per subject, class and student.
 
-Built with Kotlin Multiplatform and Compose Multiplatform for Android and iOS.
+Built with Kotlin Multiplatform and Compose Multiplatform. It runs on **Android**, **iOS** and **desktop** (Windows, macOS, Linux). On a phone you scan with the camera; on desktop there is no camera, you choose picture files of the sheets.
+
+Today every device keeps its own data in a local SQLite database. A server (a separate, private repository) is being built to share data between devices, with schools, roles, an audit log and a web page for students; the apps do not talk to it yet.
 
 ## Architecture
 
-Three modules: `:shared` holds almost everything, `:androidApp` is the Activity and camera, and `iosApp/` is the Xcode shell that hosts the shared Compose UI. Platform-specific pieces (scanner, exporter, previewer, data transfer) are injected into the shared `App` as interfaces.
-
 ![Modules and platform seams](docs/architecture.svg)
+
+The code is split into modules (package names are the same across them, so imports don't change):
+
+| Module | What it holds |
+|---|---|
+| `:shared` | The composition root: `App.kt` (Navigation Compose with type-safe routes), platform wiring, the iOS scanner screens |
+| `:feature:subjects`, `:feature:board`, `:feature:scan`, `:feature:generator`, `:feature:data` | The screens, grouped by what they do |
+| `:core:ui` | Theme, shared Compose components, dialogs, motion, `DesktopFiles` |
+| `:core:scan` | The pure-Kotlin sheet reader, answer reader and stabilizer |
+| `:core:data` | The SQLDelight database, `Repository`, scoring and grading, CSV, the platform database drivers |
+| `:core:sheet` | Sheet layout and sheet code, and the painters that draw a sheet (PDF on Android and desktop) |
+| `:core:testing` | Test fixtures shared by other modules' tests |
+| `:androidApp`, `iosApp/`, `:desktopApp` | The three app shells |
+
+Platform pieces (scanner, exporter, previewer, data transfer) reach `App` through Koin, as interfaces implemented by each shell.
 
 ## Scan flow
 
@@ -16,27 +31,26 @@ A sheet's layout drives both PDF generation and reading. The reader finds the fo
 
 ![Scan flow from sheet to saved score](docs/scan-flow.svg)
 
-## Project layout
-
-- [/shared](./shared/src) is the shared code:
-  - [commonMain](./shared/src/commonMain/kotlin): UI, scanning, sheet layout, data.
-  - [androidMain](./shared/src/androidMain/kotlin) and [iosMain](./shared/src/iosMain/kotlin): platform implementations.
-- [/androidApp](./androidApp) is the Android app (Activity, CameraX, OpenCV).
-- [/iosApp](./iosApp/iosApp) is the iOS app entry point.
-- [/test-sheets](./test-sheets) and [/sheets](./sheets) hold sample sheets for manual scan testing.
-
-See [CLAUDE.md](./CLAUDE.md) for a more detailed walkthrough of the code.
-
 ## Running the apps
 
-- Android app: `./gradlew :androidApp:assembleDebug`
-- iOS app: open the [/iosApp](./iosApp) directory in Xcode and run it from there.
+- **Android:** `./gradlew :androidApp:assembleDebug`
+- **iOS:** open [`iosApp/`](./iosApp) in Xcode and run it there.
+- **Desktop:** `./gradlew :desktopApp:run`. Packages: `packageDmg` / `packageDeb` build on macOS / Linux; the Windows `.msi` (`packageMsi`) has to be built on Windows.
 
 ## Running tests
 
-- Shared tests (JVM): `./gradlew :shared:testAndroidHostTest`
-- iOS tests: `./gradlew :shared:iosSimulatorArm64Test`
+Every module has its own tests, and they run on three targets.
 
----
+| Where | Command |
+|---|---|
+| JVM (Android host) | `./gradlew :shared:testAndroidHostTest :core:data:testAndroidHostTest :core:scan:testAndroidHostTest :core:sheet:testAndroidHostTest :feature:board:testAndroidHostTest` |
+| Desktop | `./gradlew desktopTest` (also runs the Compose UI tests of the navigation in `:shared`) |
+| iOS simulator | `./gradlew :shared:iosSimulatorArm64Test :core:data:iosSimulatorArm64Test :core:scan:iosSimulatorArm64Test :core:sheet:iosSimulatorArm64Test :feature:board:iosSimulatorArm64Test` |
 
-Learn more about [Kotlin Multiplatform](https://www.jetbrains.com/help/kotlin-multiplatform-dev/get-started.html).
+`core/data`'s `ScoringVectorsTest` holds the same scoring cases as the server, so the app and the server always score a sheet the same way.
+
+## More
+
+- [CLAUDE.md](./CLAUDE.md) is the detailed walkthrough of the code and the working rules.
+- [`test-sheets/`](./test-sheets) and [`sheets/`](./sheets) hold sample sheets for manual scan testing.
+- Learn more about [Kotlin Multiplatform](https://www.jetbrains.com/help/kotlin-multiplatform-dev/get-started.html).
