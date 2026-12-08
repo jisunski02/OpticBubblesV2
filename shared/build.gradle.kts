@@ -59,6 +59,7 @@ kotlin {
             api(project(":core:sheet"))
             api(project(":core:data"))
             api(project(":core:scan"))
+            api(project(":core:ui"))
             implementation(libs.compose.runtime)
             implementation(libs.compose.foundation)
             implementation(libs.compose.material3)

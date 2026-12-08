@@ -235,27 +235,6 @@ private fun SubjectCard(subject: SubjectSummary, onOpen: () -> Unit, onRename: (
     }
 }
 
-/** The ⋮ button on a row, with Rename and Delete. */
-@Composable
-fun RowMenu(onRename: (() -> Unit)? = null, onPreview: (() -> Unit)? = null, onDelete: () -> Unit, tint: androidx.compose.ui.graphics.Color = androidx.compose.ui.graphics.Color.Unspecified) {
-    var open by remember { mutableStateOf(false) }
-    Column {
-        IconButton(onClick = { open = true }) { Icon(Icons.Rounded.MoreVert, contentDescription = "More", tint = if (tint.isSpecified) tint else LocalContentColor.current) }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }, shape = MaterialTheme.shapes.medium) {
-            if (onPreview != null) {
-                DropdownMenuItem(text = { Text("Preview sheet") }, leadingIcon = { Icon(Icons.Rounded.Visibility, null) }, onClick = { open = false; onPreview() })
-            }
-            if (onRename != null) {
-                DropdownMenuItem(text = { Text("Rename") }, leadingIcon = { Icon(Icons.Rounded.Edit, null) }, onClick = { open = false; onRename() })
-            }
-            DropdownMenuItem(
-                text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
-                leadingIcon = { Icon(Icons.Rounded.Delete, null, tint = MaterialTheme.colorScheme.error) },
-                onClick = { open = false; onDelete() },
-            )
-        }
-    }
-}
 
 /** A translucent number-over-label tile on the gradient header. */
 @Composable
