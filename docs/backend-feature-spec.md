@@ -1,7 +1,7 @@
 # OpticBubbles backend: feature spec (Phase 1)
 
-Status: **agreed plan, nothing built yet.** No PHP, no database schema and no server code exist. This document is the
-reference to build from. Anything not listed under Phase 1 is deliberately later.
+Status: **agreed plan.** The database schema now exists (`backend/`, see `backend/README.md`); there is still no PHP or other server
+code. This document is the reference to build from. Anything not listed under Phase 1 is deliberately later.
 
 ## 1. Why
 
