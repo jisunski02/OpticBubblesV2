@@ -40,6 +40,14 @@ Three modules: `:shared` (almost everything), `:androidApp` (Activity + camera),
 
 **Source sets.** `commonMain` (UI, scan, sheet, data), `androidMain`, `iosMain`, tests in `commonTest`, `androidHostTest` (needs the JVM SQLite driver, e.g. `RepositoryTest`) and `iosTest`. Use `expect/actual`-style files named `*.android.kt` / iOS equivalents for platform bits.
 
+## Git workflow
+
+`main` is protected: changes go through a branch and a pull request. There is no CI; tests are run locally. For every change: create a branch, make the change (updating affected tests), run the relevant test task locally, push the branch, open a PR, then **squash and merge** it with `gh pr merge --squash --delete-branch` once the local tests pass. The PR title becomes the squashed commit message, so write it in the branch-type style, e.g. `bugfix: ...`.
+
+Claude never uses merge-commit or rebase merges, force-pushes, deletes remote branches/tags other than the merged PR branch, or pushes tags without being asked. If local tests fail, stop and report instead of merging.
+
+Branch prefixes (short, kebab-case, e.g. `bugfix/faint-pencil-item-20`): `feature/`, `bugfix/`, `update/`, `docs/`, `refactor/`, `test/`, `chore/`, `hotfix/`.
+
 ## Keeping this file current
 
 When a change alters the architecture, the build/test commands, the scan flow, or user-facing behavior described here, update this file in the same task. That includes UI changes that add, remove or reroute a screen or a flow (e.g. a new `Screen` in `App.kt`, a new scan mode or review step), but not cosmetic ones like colors, spacing or copy. If the module layout, platform seams or scan flow change, also update `docs/architecture.svg` / `docs/scan-flow.svg`. Skip it for changes that don't affect what's written here.
