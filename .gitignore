@@ -18,5 +18,3 @@ captures
 **/xcshareddata/WorkspaceSettings.xcsettings
 node_modules/
 
-# Local backend credentials
-backend/.env
