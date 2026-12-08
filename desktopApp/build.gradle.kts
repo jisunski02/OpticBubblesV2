@@ -28,6 +28,8 @@ compose.desktop {
             packageName = "OpticBubbles"
             packageVersion = "1.0.0"
             description = "Bubble answer sheets: generate, scan and score."
+            // The packaged app runs on a trimmed Java runtime; these are the extra modules the database and PDF code need.
+            modules("java.instrument", "java.sql", "jdk.unsupported")
         }
     }
 }

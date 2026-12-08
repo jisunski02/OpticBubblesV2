@@ -22,6 +22,11 @@ kotlin {
     }
 
     sourceSets {
+        val desktopMain by getting {
+            dependencies {
+                implementation(libs.pdfbox)
+            }
+        }
         commonTest.dependencies {
             implementation(libs.kotlin.test)
         }

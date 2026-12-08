@@ -21,6 +21,7 @@ koin = "4.2.2"
 navigation-compose = "2.10.0"
 kotlinx-serialization = "1.13.0"
 kotlinx-datetime = "0.8.0"
+pdfbox = "3.0.8"
 androidx-testRunner = "1.7.0"
 
 [libraries]
@@ -62,6 +63,7 @@ koin-composeViewmodel = { module = "io.insert-koin:koin-compose-viewmodel", vers
 koin-test = { module = "io.insert-koin:koin-test", version.ref = "koin" }
 androidx-navigation-compose = { module = "org.jetbrains.androidx.navigation:navigation-compose", version.ref = "navigation-compose" }
 kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "kotlinx-serialization" }
+pdfbox = { module = "org.apache.pdfbox:pdfbox", version.ref = "pdfbox" }
 kotlinx-datetime = { module = "org.jetbrains.kotlinx:kotlinx-datetime", version.ref = "kotlinx-datetime" }
 
 [plugins]
