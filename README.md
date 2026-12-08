@@ -4,7 +4,7 @@ A teacher's app that generates bubble answer sheets (PDF), scans filled-in sheet
 
 Built with Kotlin Multiplatform and Compose Multiplatform. It runs on **Android**, **iOS** and **desktop** (Windows, macOS, Linux). On a phone you scan with the camera; on desktop there is no camera, you choose picture files of the sheets.
 
-Today every device keeps its own data in a local SQLite database. A server (a separate, private repository) is being built to share data between devices, with schools, roles, an audit log and a web page for students; the apps do not talk to it yet.
+Today every device keeps its own data in a local SQLite database. A server (a separate, private repository) is being built to share data between devices, with schools, roles, an audit log and a web page for students; the apps have the network layer for it (`:core:network`) but no screens use it yet, and everything still works offline without signing in.
 
 ## Architecture
 
@@ -20,6 +20,7 @@ The code is split into modules (package names are the same across them, so impor
 | `:core:scan` | The pure-Kotlin sheet reader, answer reader and stabilizer |
 | `:core:data` | The SQLDelight database, `Repository`, scoring and grading, CSV, the platform database drivers |
 | `:core:sheet` | Sheet layout and sheet code, and the painters that draw a sheet (PDF on Android and desktop) |
+| `:core:network` | Talking to the server: Ktor client, sign-in, token refresh, and where each platform keeps the secret session (Android Keystore, iOS Keychain, a private file on desktop) |
 | `:core:testing` | Test fixtures shared by other modules' tests |
 | `:androidApp`, `iosApp/`, `:desktopApp` | The three app shells |
 
