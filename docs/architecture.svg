@@ -1,50 +1,73 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 420" font-family="Helvetica, Arial, sans-serif" font-size="13">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 520" font-family="Helvetica, Arial, sans-serif" font-size="13">
   <defs>
     <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#475569"/></marker>
   </defs>
-  <rect width="760" height="420" fill="#ffffff"/>
+  <rect width="760" height="520" fill="#ffffff"/>
   <text x="380" y="26" text-anchor="middle" font-size="16" font-weight="bold" fill="#0f172a">OpticBubbles: modules and platform seams</text>
 
   <!-- shared -->
-  <rect x="150" y="48" width="460" height="196" rx="10" fill="#eef2ff" stroke="#6366f1" stroke-width="1.5"/>
-  <text x="380" y="70" text-anchor="middle" font-weight="bold" fill="#3730a3">:shared (commonMain, Kotlin + Compose Multiplatform)</text>
-  <rect x="168" y="84" width="200" height="62" rx="6" fill="#fff" stroke="#818cf8"/>
-  <text x="268" y="106" text-anchor="middle" font-weight="bold" fill="#1e293b">App.kt</text>
-  <text x="268" y="124" text-anchor="middle" fill="#475569">screen stack + ui/ screens</text>
-  <text x="268" y="138" text-anchor="middle" fill="#475569">(Review, Class, Scan setup…)</text>
-  <rect x="392" y="84" width="200" height="62" rx="6" fill="#fff" stroke="#818cf8"/>
-  <text x="492" y="106" text-anchor="middle" font-weight="bold" fill="#1e293b">data/</text>
-  <text x="492" y="124" text-anchor="middle" fill="#475569">Repository, Scoring, Grading,</text>
-  <text x="492" y="138" text-anchor="middle" fill="#475569">CSV, ItemAnalysis</text>
-  <rect x="168" y="162" width="200" height="62" rx="6" fill="#fff" stroke="#818cf8"/>
-  <text x="268" y="184" text-anchor="middle" font-weight="bold" fill="#1e293b">sheet/</text>
-  <text x="268" y="202" text-anchor="middle" fill="#475569">SheetLayout, SheetCode,</text>
-  <text x="268" y="216" text-anchor="middle" fill="#475569">Painter (sheet geometry)</text>
-  <rect x="392" y="162" width="200" height="62" rx="6" fill="#fff" stroke="#818cf8"/>
-  <text x="492" y="184" text-anchor="middle" font-weight="bold" fill="#1e293b">scan/</text>
-  <text x="492" y="202" text-anchor="middle" fill="#475569">SheetReader, AnswerReader,</text>
-  <text x="492" y="216" text-anchor="middle" fill="#475569">ScanSession (pure Kotlin)</text>
+  <rect x="30" y="44" width="700" height="56" rx="10" fill="#eef2ff" stroke="#6366f1" stroke-width="1.5"/>
+  <text x="380" y="68" text-anchor="middle" font-weight="bold" fill="#3730a3">:shared (composition root)</text>
+  <text x="380" y="88" text-anchor="middle" fill="#475569">App.kt: screen stack and navigation, platform pieces injected from the apps</text>
+
+  <!-- features -->
+  <rect x="30" y="126" width="700" height="96" rx="10" fill="#f5f3ff" stroke="#8b5cf6" stroke-width="1.5"/>
+  <text x="46" y="146" font-weight="bold" fill="#5b21b6">feature modules (screens)</text>
+  <rect x="42" y="156" width="124" height="54" rx="6" fill="#fff" stroke="#a78bfa"/>
+  <text x="104" y="178" text-anchor="middle" font-weight="bold" fill="#1e293b">:feature:subjects</text>
+  <text x="104" y="196" text-anchor="middle" fill="#475569" font-size="11">subjects, classes, students</text>
+  <rect x="174" y="156" width="124" height="54" rx="6" fill="#fff" stroke="#a78bfa"/>
+  <text x="236" y="178" text-anchor="middle" font-weight="bold" fill="#1e293b">:feature:board</text>
+  <text x="236" y="196" text-anchor="middle" fill="#475569" font-size="11">board exams, presets</text>
+  <rect x="306" y="156" width="124" height="54" rx="6" fill="#fff" stroke="#a78bfa"/>
+  <text x="368" y="178" text-anchor="middle" font-weight="bold" fill="#1e293b">:feature:scan</text>
+  <text x="368" y="196" text-anchor="middle" fill="#475569" font-size="11">scan, review, assign</text>
+  <rect x="438" y="156" width="124" height="54" rx="6" fill="#fff" stroke="#a78bfa"/>
+  <text x="500" y="178" text-anchor="middle" font-weight="bold" fill="#1e293b">:feature:generator</text>
+  <text x="500" y="196" text-anchor="middle" fill="#475569" font-size="11">sheets, answer keys</text>
+  <rect x="570" y="156" width="148" height="54" rx="6" fill="#fff" stroke="#a78bfa"/>
+  <text x="644" y="178" text-anchor="middle" font-weight="bold" fill="#1e293b">:feature:data</text>
+  <text x="644" y="196" text-anchor="middle" fill="#475569" font-size="11">backup and restore</text>
+
+  <!-- core -->
+  <rect x="30" y="250" width="700" height="96" rx="10" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.5"/>
+  <text x="46" y="270" font-weight="bold" fill="#1e40af">core modules</text>
+  <rect x="42" y="280" width="160" height="56" rx="6" fill="#fff" stroke="#60a5fa"/>
+  <text x="122" y="302" text-anchor="middle" font-weight="bold" fill="#1e293b">:core:ui</text>
+  <text x="122" y="320" text-anchor="middle" fill="#475569" font-size="11">theme, components, dialogs</text>
+  <rect x="216" y="280" width="160" height="56" rx="6" fill="#fff" stroke="#60a5fa"/>
+  <text x="296" y="302" text-anchor="middle" font-weight="bold" fill="#1e293b">:core:scan</text>
+  <text x="296" y="320" text-anchor="middle" fill="#475569" font-size="11">SheetReader, AnswerReader</text>
+  <rect x="390" y="280" width="160" height="56" rx="6" fill="#fff" stroke="#60a5fa"/>
+  <text x="470" y="302" text-anchor="middle" font-weight="bold" fill="#1e293b">:core:data</text>
+  <text x="470" y="320" text-anchor="middle" fill="#475569" font-size="11">Repository, SQLDelight, scoring</text>
+  <rect x="564" y="280" width="154" height="56" rx="6" fill="#fff" stroke="#60a5fa"/>
+  <text x="641" y="302" text-anchor="middle" font-weight="bold" fill="#1e293b">:core:sheet</text>
+  <text x="641" y="320" text-anchor="middle" fill="#475569" font-size="11">layout, sheet code, painters</text>
+
+  <line x1="380" y1="100" x2="380" y2="124" stroke="#475569" stroke-width="1.5" marker-end="url(#a)"/>
+  <line x1="380" y1="222" x2="380" y2="248" stroke="#475569" stroke-width="1.5" marker-end="url(#a)"/>
 
   <!-- platform interfaces band -->
-  <rect x="150" y="258" width="460" height="34" rx="6" fill="#fef3c7" stroke="#d97706"/>
-  <text x="380" y="279" text-anchor="middle" fill="#78350f">Injected into App: ScannerScreen · ResultAnnotator · SheetExporter · SheetPreviewer · DataTransfer</text>
+  <rect x="150" y="368" width="460" height="34" rx="6" fill="#fef3c7" stroke="#d97706"/>
+  <text x="380" y="389" text-anchor="middle" fill="#78350f">Injected into App: ScannerScreen · ResultAnnotator · SheetExporter · SheetPreviewer · DataTransfer</text>
 
   <!-- android -->
-  <rect x="30" y="316" width="320" height="86" rx="10" fill="#ecfdf5" stroke="#10b981" stroke-width="1.5"/>
-  <text x="190" y="338" text-anchor="middle" font-weight="bold" fill="#065f46">:androidApp + shared/androidMain</text>
-  <text x="190" y="358" text-anchor="middle" fill="#334155">CameraX + OpenCV (FrameProcessor, PhotoScan)</text>
-  <text x="190" y="374" text-anchor="middle" fill="#334155">PDF export, Android SQLite driver, pickers</text>
-  <text x="190" y="390" text-anchor="middle" fill="#334155">MainActivity hosts App</text>
+  <rect x="30" y="426" width="320" height="86" rx="10" fill="#ecfdf5" stroke="#10b981" stroke-width="1.5"/>
+  <text x="190" y="448" text-anchor="middle" font-weight="bold" fill="#065f46">:androidApp + androidMain of each module</text>
+  <text x="190" y="468" text-anchor="middle" fill="#334155">CameraX + OpenCV (FrameProcessor, PhotoScan)</text>
+  <text x="190" y="484" text-anchor="middle" fill="#334155">PDF export, Android SQLite driver, pickers</text>
+  <text x="190" y="500" text-anchor="middle" fill="#334155">MainActivity hosts App</text>
 
   <!-- ios -->
-  <rect x="410" y="316" width="320" height="86" rx="10" fill="#fdf2f8" stroke="#ec4899" stroke-width="1.5"/>
-  <text x="570" y="338" text-anchor="middle" font-weight="bold" fill="#9d174d">iosApp (Xcode) + shared/iosMain</text>
-  <text x="570" y="358" text-anchor="middle" fill="#334155">AVFoundation (IosScannerScreen), photo library</text>
-  <text x="570" y="374" text-anchor="middle" fill="#334155">native SQLite driver (-lsqlite3)</text>
-  <text x="570" y="390" text-anchor="middle" fill="#334155">SwiftUI shell hosts the Compose UI</text>
+  <rect x="410" y="426" width="320" height="86" rx="10" fill="#fdf2f8" stroke="#ec4899" stroke-width="1.5"/>
+  <text x="570" y="448" text-anchor="middle" font-weight="bold" fill="#9d174d">iosApp (Xcode) + iosMain of each module</text>
+  <text x="570" y="468" text-anchor="middle" fill="#334155">AVFoundation (IosScannerScreen), photo library</text>
+  <text x="570" y="484" text-anchor="middle" fill="#334155">native SQLite driver (-lsqlite3)</text>
+  <text x="570" y="500" text-anchor="middle" fill="#334155">SwiftUI shell hosts the Compose UI</text>
 
-  <line x1="190" y1="316" x2="300" y2="294" stroke="#475569" stroke-width="1.5" marker-end="url(#a)"/>
-  <line x1="570" y1="316" x2="460" y2="294" stroke="#475569" stroke-width="1.5" marker-end="url(#a)"/>
-  <text x="206" y="306" fill="#475569" font-size="11">implements</text>
-  <text x="504" y="306" fill="#475569" font-size="11">implements</text>
+  <line x1="190" y1="426" x2="300" y2="404" stroke="#475569" stroke-width="1.5" marker-end="url(#a)"/>
+  <line x1="570" y1="426" x2="460" y2="404" stroke="#475569" stroke-width="1.5" marker-end="url(#a)"/>
+  <text x="206" y="416" fill="#475569" font-size="11">implements</text>
+  <text x="504" y="416" fill="#475569" font-size="11">implements</text>
 </svg>
