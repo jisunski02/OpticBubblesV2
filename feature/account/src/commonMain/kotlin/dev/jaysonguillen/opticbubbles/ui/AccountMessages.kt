@@ -28,8 +28,12 @@ fun signedOutNotice(reason: SignedOutReason): String? = when (reason) {
 
 /** Capability ids as people read them. Unknown ones are made readable from their id. */
 fun capabilityLabel(id: String): String = when (id) {
-    "scan" -> "Scan sheets"
-    "show_marked_sheets" -> "Show marked sheets"
+    Capabilities.SET_PASSING_MARKS -> "Change passing marks"
+    Capabilities.MANAGE_KEYS -> "Make answer keys"
+    Capabilities.MANAGE_STUDENTS -> "Add and edit students"
+    Capabilities.CORRECT_SCORES -> "Correct scanned scores"
+    Capabilities.RELEASE_RESULTS -> "Release results to students"
+    Capabilities.SHOW_MARKED_SHEETS -> "Students see their marked sheet"
     else -> id.replace('_', ' ').replaceFirstChar { it.uppercase() }
 }
 

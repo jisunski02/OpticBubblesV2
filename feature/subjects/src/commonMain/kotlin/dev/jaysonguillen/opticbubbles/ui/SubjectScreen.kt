@@ -130,7 +130,7 @@ fun SubjectScreen(
         floatingActionButton = {
             when (tab) {
                 0 -> PrimaryFab("Add class", Icons.Rounded.Add) { addingClass = true }
-                else -> PrimaryFab("New answer key", Icons.Rounded.Add) { onEditKey(null) }
+                else -> if (allowed(Capabilities.MANAGE_KEYS)) PrimaryFab("New answer key", Icons.Rounded.Add) { onEditKey(null) }
             }
         },
     ) { padding ->

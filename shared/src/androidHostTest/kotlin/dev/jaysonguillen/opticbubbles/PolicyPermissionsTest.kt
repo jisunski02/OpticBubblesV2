@@ -1,0 +1,40 @@
+package dev.jaysonguillen.opticbubbles
+
+import dev.jaysonguillen.opticbubbles.network.Access
+import dev.jaysonguillen.opticbubbles.network.BlockReason
+import dev.jaysonguillen.opticbubbles.network.Capability
+import dev.jaysonguillen.opticbubbles.network.Policy
+import dev.jaysonguillen.opticbubbles.ui.Capabilities
+import kotlin.test.Test
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+class PolicyPermissionsTest {
+    private val policy = Policy(
+        1, "active",
+        mapOf(Capabilities.MANAGE_STUDENTS to Capability(true), Capabilities.MANAGE_KEYS to Capability(false), Capabilities.CORRECT_SCORES to Capability(true, requiresApproval = true)),
+        "2030-01-01T00:00:00Z",
+    )
+
+    @Test
+    fun withNobodySignedInEverythingIsAllowed() {
+        val permissions = policyPermissions(Access.Unrestricted)
+        assertTrue(Capabilities.MANAGE_KEYS.let(permissions::allows))
+        assertTrue(permissions.allows("anything"))
+    }
+
+    @Test
+    fun aSignedInPersonGetsExactlyWhatThePolicyAllows() {
+        val permissions = policyPermissions(Access.Allowed(policy))
+        assertTrue(permissions.allows(Capabilities.MANAGE_STUDENTS))
+        assertFalse(permissions.allows(Capabilities.MANAGE_KEYS), "switched off")
+        assertTrue(permissions.allows(Capabilities.CORRECT_SCORES), "needing approval still lets them do it; the server holds it for approval")
+        assertFalse(permissions.allows(Capabilities.RELEASE_RESULTS), "not mentioned means not allowed")
+    }
+
+    @Test
+    fun aBlockedAccountMayDoNothing() {
+        val permissions = policyPermissions(Access.Blocked(BlockReason.Disabled))
+        assertFalse(permissions.allows(Capabilities.MANAGE_STUDENTS))
+    }
+}

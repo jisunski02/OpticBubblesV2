@@ -67,6 +67,7 @@ fun ReviewScreen(
     val s = student
     // Starts as exactly what the camera saw; the teacher can correct an item in the Item list, and the score follows.
     var answers by remember(capture) { mutableStateOf(detected) }
+    val mayCorrect = allowed(Capabilities.CORRECT_SCORES)
     val edited = remember(answers) { detected.indices.count { answers[it] != detected[it] } }
     var fullSheet by remember { mutableStateOf(false) }
     // The marked sheet is the default way to read a scan; the item-by-item list is still there under the other chip.
@@ -234,7 +235,7 @@ fun ReviewScreen(
                                     selected = now == letter,
                                     // Tap a letter to set the answer; tap the chosen one again to mark the item blank.
                                     onClick = { answers = answers.replaceRange(i, i + 1, (if (now == letter) ScanResult.BLANK else letter).toString()) },
-                                    enabled = true,
+                                    enabled = mayCorrect,
                                     size = 34.dp,
                                     selectedColor = if (isKey) good else if (state == ItemState.Wrong) bad else MaterialTheme.colorScheme.primary,
                                     ringColor = if (isKey && now != letter) good else null,

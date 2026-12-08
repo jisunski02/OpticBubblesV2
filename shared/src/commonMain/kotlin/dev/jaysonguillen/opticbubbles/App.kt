@@ -42,7 +42,17 @@ import dev.jaysonguillen.opticbubbles.navigation.BoardSetupRoute
 import dev.jaysonguillen.opticbubbles.navigation.ClassRoute
 import dev.jaysonguillen.opticbubbles.navigation.AccountRoute
 import dev.jaysonguillen.opticbubbles.navigation.DataRoute
+import dev.jaysonguillen.opticbubbles.network.Access
 import dev.jaysonguillen.opticbubbles.network.SessionManager
+import dev.jaysonguillen.opticbubbles.network.SessionState
+import dev.jaysonguillen.opticbubbles.network.access
+import dev.jaysonguillen.opticbubbles.ui.BlockedScreen
+import dev.jaysonguillen.opticbubbles.ui.LocalPermissions
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.produceState
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlin.time.Clock
 import dev.jaysonguillen.opticbubbles.ui.AccountScreen
 import dev.jaysonguillen.opticbubbles.navigation.ExamineeRoute
 import dev.jaysonguillen.opticbubbles.navigation.GeneratorRoute
@@ -101,6 +111,8 @@ private fun AnimatedContentTransitionScope<NavBackStackEntry>.cameraInvolved() =
 private fun shareNameFor(studentName: String?, keyName: String?, score: Int, total: Int) =
     "$studentName-$keyName-${score}of$total".replace(Regex("[^A-Za-z0-9]+"), "-").trim('-')
 
+private const val POLICY_REFRESH_MILLIS = 15 * 60 * 1000L
+
 @Composable
 fun App(
     /** A one-line note to show on the first screen, e.g. what a restore just did. */
@@ -114,11 +126,27 @@ fun App(
     val annotator = appInject<ResultAnnotator>()
     val transfer = appInject<DataTransfer>()
     val session = appInject<SessionManager>()
+    val sessionState by session.state.collectAsState()
+    val now by produceState(Clock.System.now()) { while (true) { delay(60_000); value = Clock.System.now() } }
+    val access = remember(sessionState, now) { sessionState.access(now) }
+    val permissions = remember(access) { policyPermissions(access) }
+    // While signed in, ask the server now and then, so a change the school makes reaches this device without a restart.
+    val signedIn = sessionState is SessionState.SignedIn
+    LaunchedEffect(signedIn) {
+        while (signedIn) {
+            delay(POLICY_REFRESH_MILLIS)
+            try { session.refreshAccount() } catch (cancelled: CancellationException) { throw cancelled } catch (offline: Exception) { }
+        }
+    }
     val passingMark by remember { repo.passingMark() }.collectAsState(DEFAULT_PASSING_MARK)
     val sheetHeader by remember { repo.sheetHeader() }.collectAsState(SheetHeader())
     OpticTheme {
-        CompositionLocalProvider(LocalPassingMark provides passingMark, LocalSheetHeader provides sheetHeader) {
+        CompositionLocalProvider(LocalPassingMark provides passingMark, LocalSheetHeader provides sheetHeader, LocalPermissions provides permissions) {
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                if (access is Access.Blocked) {
+                    BlockedScreen(access.reason, session)
+                    return@Surface
+                }
                 val navController = rememberNavController()
                 // Live here so returning from the key editor or a scan lands on the same tab.
                 var subjectTab by remember { mutableStateOf(0) }

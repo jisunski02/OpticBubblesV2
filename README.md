@@ -4,7 +4,7 @@ A teacher's app that generates bubble answer sheets (PDF), scans filled-in sheet
 
 Built with Kotlin Multiplatform and Compose Multiplatform. It runs on **Android**, **iOS** and **desktop** (Windows, macOS, Linux). On a phone you scan with the camera; on desktop there is no camera, you choose picture files of the sheets.
 
-Today every device keeps its own data in a local SQLite database. A server (a separate, private repository) is being built to share data between devices, with schools, roles, an audit log and a web page for students; the apps can sign in to it (**School account**, the person icon on the subjects screen) and show who you are and what your school allows. Signing in is optional: nothing else uses the server yet and everything works offline without it.
+Today every device keeps its own data in a local SQLite database. A server (a separate, private repository) is being built to share data between devices, with schools, roles, an audit log and a web page for students; the apps can sign in to it (**School account**, the person icon on the subjects screen) and show who you are and what your school allows. Signing in is optional, and nothing is uploaded or downloaded yet. While signed in, the school's policy applies: a disabled account, or one the device hasn't been able to check with the server for longer than the school allows, sees a blocking screen (the records on the device stay safe), and the buttons for adding students, making answer keys and correcting scanned scores follow what the school switched on for that role. Signed out, everything works as before.
 
 ## Architecture
 
