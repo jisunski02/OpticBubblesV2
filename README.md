@@ -1,31 +1,42 @@
-This is a Kotlin Multiplatform project targeting Android, iOS.
+# OpticBubbles
 
-* [/iosApp](./iosApp/iosApp) contains an iOS application. Even if you’re sharing your UI with Compose Multiplatform,
-  you need this entry point for your iOS app. This is also where you should add SwiftUI code for your project.
+A teacher's app that generates bubble answer sheets (PDF), scans filled-in sheets with the camera or from a photo, scores them against an answer key, and keeps results per subject, class and student.
 
-* [/shared](./shared/src) is for code that will be shared across your Compose Multiplatform applications.
-  It contains several subfolders:
-  - [commonMain](./shared/src/commonMain/kotlin) is for code that’s common for all targets.
-  - Other folders are for Kotlin code that will be compiled for only the platform indicated in the folder name.
-    For example, if you want to use Apple’s CoreCrypto for the iOS part of your Kotlin app,
-    the [iosMain](./shared/src/iosMain/kotlin) folder would be the right place for such calls.
-    Similarly, if you want to edit the Desktop (JVM) specific part, the [jvmMain](./shared/src/jvmMain/kotlin)
-    folder is the appropriate location.
+Built with Kotlin Multiplatform and Compose Multiplatform for Android and iOS.
 
-### Running the apps
+## Architecture
 
-Use the run configurations provided by the run widget in your IDE's toolbar. You can also use these commands and options:
+Three modules: `:shared` holds almost everything, `:androidApp` is the Activity and camera, and `iosApp/` is the Xcode shell that hosts the shared Compose UI. Platform-specific pieces (scanner, exporter, previewer, data transfer) are injected into the shared `App` as interfaces.
+
+![Modules and platform seams](docs/architecture.svg)
+
+## Scan flow
+
+A sheet's layout drives both PDF generation and reading. The reader finds the four corner squares, flattens the page with a homography, checks the sheet code, measures bubble fill, and requires several consistent frames before a live reading is accepted.
+
+![Scan flow from sheet to saved score](docs/scan-flow.svg)
+
+## Project layout
+
+- [/shared](./shared/src) is the shared code:
+  - [commonMain](./shared/src/commonMain/kotlin): UI, scanning, sheet layout, data.
+  - [androidMain](./shared/src/androidMain/kotlin) and [iosMain](./shared/src/iosMain/kotlin): platform implementations.
+- [/androidApp](./androidApp) is the Android app (Activity, CameraX, OpenCV).
+- [/iosApp](./iosApp/iosApp) is the iOS app entry point.
+- [/test-sheets](./test-sheets) and [/sheets](./sheets) hold sample sheets for manual scan testing.
+
+See [CLAUDE.md](./CLAUDE.md) for a more detailed walkthrough of the code.
+
+## Running the apps
 
 - Android app: `./gradlew :androidApp:assembleDebug`
 - iOS app: open the [/iosApp](./iosApp) directory in Xcode and run it from there.
 
-### Running tests
+## Running tests
 
-Use the run button in your IDE's editor gutter, or run tests using Gradle tasks:
-
-- Android tests: `./gradlew :shared:testAndroidHostTest`
+- Shared tests (JVM): `./gradlew :shared:testAndroidHostTest`
 - iOS tests: `./gradlew :shared:iosSimulatorArm64Test`
 
 ---
 
-Learn more about [Kotlin Multiplatform](https://www.jetbrains.com/help/kotlin-multiplatform-dev/get-started.html)…
+Learn more about [Kotlin Multiplatform](https://www.jetbrains.com/help/kotlin-multiplatform-dev/get-started.html).
