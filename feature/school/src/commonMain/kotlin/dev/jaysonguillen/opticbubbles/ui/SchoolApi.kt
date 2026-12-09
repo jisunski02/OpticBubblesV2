@@ -40,8 +40,8 @@ data class LinkStatus(
 /** A new link and its PIN, shown once. */
 @Serializable data class IssuedLink(val url: String, val pin: String)
 
-@Serializable private data class SchoolSubjectsReply(val subjects: List<SubjectRef>)
-@Serializable private data class KeysToApproveReply(val keys: List<KeyToApprove>)
+@Serializable internal data class SchoolSubjectsReply(val subjects: List<SubjectRef>)
+@Serializable internal data class KeysToApproveReply(val keys: List<KeyToApprove>)
 @Serializable private data class StudentSearchReply(val students: List<StudentEntry>)
 @Serializable private data class RejectBody(val reason: String)
 @Serializable private data class UsersReply(val users: List<SchoolUser>)
@@ -59,20 +59,16 @@ fun rolesThatCanBeInvitedBy(role: String): List<String> = when (role) {
 }
 
 /** What each role's school screens offer: a faculty member gets none, an admin the people, a superadmin the people and the permissions. */
-enum class SchoolArea { People, Keys, StudentLinks, Permissions }
+enum class SchoolArea { People, Teaching, Keys, Corrections, Releases, StudentLinks, Calendar, Permissions, Audit }
 
-fun schoolAreasFor(role: String): List<SchoolArea> = when (role) {
-    "superadmin" -> listOf(SchoolArea.People, SchoolArea.Keys, SchoolArea.StudentLinks, SchoolArea.Permissions)
-    "admin" -> listOf(SchoolArea.People, SchoolArea.Keys, SchoolArea.StudentLinks)
-    else -> emptyList()
-}
+fun schoolAreasFor(role: String, allows: (String) -> Boolean = { true }): List<SchoolArea> = areasFor(role, allows)
 
 /** Only a superadmin may switch an account off or on, or sign it out everywhere. */
 fun canManageAccounts(role: String) = role == "superadmin"
 
 /** The school management calls: the people, invitations and what each role may do. The server decides who may; this just asks. */
-class SchoolApi(private val session: SessionManager) {
-    private val json = Json { encodeDefaults = true; explicitNulls = false }
+class SchoolApi(internal val session: SessionManager) {
+    internal val json = Json { encodeDefaults = true; explicitNulls = false }
 
     suspend fun users(): List<SchoolUser> = session.get("/v1/users", UsersReply.serializer()).users
     suspend fun invitations(): List<PendingInvitation> = session.get("/v1/invitations", InvitationsReply.serializer()).invitations

@@ -40,10 +40,20 @@ class SchoolApiTest {
 
     @Test
     fun eachRoleGetsItsOwnToolsAndFacultyGetsNone() {
-        assertEquals(listOf(SchoolArea.People, SchoolArea.Keys, SchoolArea.StudentLinks, SchoolArea.Permissions), schoolAreasFor("superadmin"))
-        assertEquals(listOf(SchoolArea.People, SchoolArea.Keys, SchoolArea.StudentLinks), schoolAreasFor("admin"))
-        assertEquals(emptyList(), schoolAreasFor("faculty"))
+        assertEquals(
+            listOf(SchoolArea.People, SchoolArea.Teaching, SchoolArea.Keys, SchoolArea.Corrections, SchoolArea.Releases, SchoolArea.StudentLinks, SchoolArea.Calendar, SchoolArea.Permissions, SchoolArea.Audit),
+            schoolAreasFor("superadmin"),
+        )
+        assertEquals(listOf(SchoolArea.People, SchoolArea.Teaching, SchoolArea.Keys, SchoolArea.Corrections, SchoolArea.Releases, SchoolArea.StudentLinks), schoolAreasFor("admin"))
         assertEquals(emptyList(), schoolAreasFor("student"))
+    }
+
+    @Test
+    fun facultyGetStudentLinksAndReleasingOnlyWhenTheirSchoolAllowsIt() {
+        assertEquals(listOf(SchoolArea.StudentLinks), schoolAreasFor("faculty") { false })
+        assertEquals(listOf(SchoolArea.StudentLinks, SchoolArea.Releases), schoolAreasFor("faculty") { it == Capabilities.RELEASE_RESULTS })
+        assertTrue(SchoolArea.Calendar !in schoolAreasFor("admin"), "setting up the calendar is the superadmin's")
+        assertTrue(SchoolArea.Audit !in schoolAreasFor("admin") && SchoolArea.Permissions !in schoolAreasFor("admin"))
     }
 
     @Test
@@ -154,6 +164,92 @@ class SchoolApiTest {
         assertEquals("Has a link. Not opened yet.", linkStatusLine(LinkStatus(active = true)))
         assertEquals("Has a link. Opened 1 time, last on 2026-12-05.", linkStatusLine(LinkStatus(true, viewCount = 1, lastViewedAt = "2026-12-05T08:00:00Z")))
         assertTrue(linkStatusLine(LinkStatus(active = true, locked = true)).contains("locked"))
+    }
+
+    @Test
+    fun theCalendarIsReadAndEveryChangeGoesToItsOwnEndpoint() = runTest {
+        answers["GET /v1/school-years"] = """{"school_years":[{"id":"Y1","label":"2026-2027","starts_on":"2026-06-01","ends_on":"2027-03-31","is_current":true,"terms":[{"id":"T1","name":"1st Semester","position":1,"is_current":true}]}]}"""
+        val school = api()
+        assertEquals("Y1", school.currentYear()?.id)
+        assertEquals("T1", school.schoolYears().single().terms.single().id)
+        school.createYear(" 2027-2028 ", "2027-06-01", "2028-03-31")
+        school.makeYearCurrent("Y2")
+        school.createTerm("Y1", "2nd Semester", 2, "2026-11-01", "2027-03-31")
+        school.makeTermCurrent("T2")
+        val posts = seen.drop(2).map { it.url.encodedPath }
+        assertEquals(listOf("/v1/school-years", "/v1/school-years/Y2/current", "/v1/school-years/Y1/terms", "/v1/terms/T2/current"), posts)
+        assertEquals("""{"label":"2027-2028","starts_on":"2027-06-01","ends_on":"2028-03-31"}""", bodyOf(seen[2]))
+        assertEquals("""{"name":"2nd Semester","position":2,"starts_on":"2026-11-01","ends_on":"2027-03-31"}""", bodyOf(seen[4]))
+    }
+
+    @Test
+    fun classesComeWithTheirTeachersAndTeachersAreAssignedAndRemoved() = runTest {
+        answers["GET /v1/classes"] = """{"classes":[{"id":"C1","name":"7-Rose","archived":false,"subject":{"id":"S1","name":"Math"},"school_year":{"id":"Y1","label":"2026"},"faculty":[{"id":"U1","name":"Mia"}]},{"id":"C2","name":"7-Old","archived":true,"subject":{"id":"S1","name":"Math"},"school_year":{"id":"Y1"}}]}"""
+        val school = api()
+        val classes = school.classes("Y1")
+        assertEquals(listOf("C1"), classes.map { it.id }, "archived classes are left out")
+        assertEquals("year=Y1", "year=" + seen.last().url.encodedQuery.removePrefix("school_year="))
+        assertEquals("Taught by Mia", teachersLine(classes.single()))
+        assertEquals("No teacher yet", teachersLine(classes.single().copy(faculty = emptyList())))
+        school.assignTeacher("C1", "U2")
+        school.removeTeacher("C1", "U1")
+        assertEquals(HttpMethod.Put to "/v1/classes/C1/faculty/U2", seen[1].method to seen[1].url.encodedPath)
+        assertEquals(HttpMethod.Delete to "/v1/classes/C1/faculty/U1", seen[2].method to seen[2].url.encodedPath)
+    }
+
+    @Test
+    fun subjectsClassesAndStudentsAreCreatedWithTheRightBodies() = runTest {
+        val school = api()
+        school.createSubject("  Science ")
+        school.createClass("S1", " 7-Rose ", "Y1")
+        school.addStudent("C1", " Ana Cruz ", " 2026-001 ")
+        school.addStudent("C1", "Ben Reyes", "  ")
+        assertEquals("""{"name":"Science"}""", bodyOf(seen[0]))
+        assertEquals("/v1/subjects/S1/classes", seen[1].url.encodedPath)
+        assertEquals("""{"name":"7-Rose","school_year_id":"Y1"}""", bodyOf(seen[1]))
+        assertEquals("""{"name":"Ana Cruz","student_no":"2026-001"}""", bodyOf(seen[2]))
+        assertEquals("""{"name":"Ben Reyes"}""", bodyOf(seen[3]), "a blank number is not sent")
+    }
+
+    @Test
+    fun releasingAndWithdrawingResultsAndSeeingWhatIsReleased() = runTest {
+        answers["GET /v1/subjects/S1/keys"] = """{"keys":[{"id":"K1","name":"Quiz 1","subject":{"id":"S1"},"questions":20,"choices":4}]}"""
+        answers["GET /v1/keys/K1/releases"] = """{"releases":[{"class":{"id":"C1","name":"7-Rose"},"released_at":"2026-12-01T00:00:00Z"}]}"""
+        val school = api()
+        assertEquals(listOf("approved", "locked"), school.readyKeys("S1").let { seen.map { it.url.encodedQuery.removePrefix("status=") } })
+        assertEquals(setOf("C1"), school.releasedClasses("K1"))
+        school.releaseTo("K1", "C2")
+        school.withdrawFrom("K1", "C1")
+        assertEquals("""{"class_id":"C2"}""", bodyOf(seen[seen.size - 2]))
+        assertEquals(HttpMethod.Delete to "/v1/keys/K1/releases/C1", seen.last().method to seen.last().url.encodedPath)
+    }
+
+    @Test
+    fun waitingCorrectionsAreReadWithTheirItemsAndDecided() = runTest {
+        answers["GET /v1/corrections"] = """{"corrections":[{"id":"X1","scan_id":"SC1","student":"Ana Cruz","key":"Quiz 1","class":"7-Rose","requested_by":"Mia","reason_code":"faint_pencil","reason_note":"light","score_before":19,"score_after":20,"total":20,"items":[{"item":3,"from":"_","to":"C"},{"item":5,"from":"*","to":"A"}]}]}"""
+        val school = api()
+        val correction = school.waitingCorrections().single()
+        assertEquals("7-Rose", correction.className)
+        assertEquals("item 3: blank to C, item 5: two marked to A", describeChanges(correction.items))
+        assertEquals("Faint pencil", reasonLabel(correction.reasonCode))
+        school.approveCorrection("X1")
+        school.turnDownCorrection("X1", "  not clear ")
+        assertEquals("/v1/corrections/X1/approve", seen[1].url.encodedPath)
+        assertEquals("""{"reason":"not clear"}""", bodyOf(seen[2]))
+    }
+
+    @Test
+    fun theAuditLogIsPagedFilteredAndItsChainChecked() = runTest {
+        answers["GET /v1/audit"] = """{"entries":[{"id":9,"at":"2026-12-01T08:00:00Z","actor_type":"user","actor":"sam@s.test","action":"key.approved","summary":"Approved a key","entity_ref":"K1"}],"next_before":9}"""
+        answers["GET /v1/audit/verify"] = """{"intact":false,"entries_checked":40,"first_broken_entry_id":12,"problem":"the entry was changed after it was written"}"""
+        val school = api()
+        val page = school.audit(null, "key.")
+        assertEquals(9L, page.nextBefore)
+        assertEquals("limit=30&action=key.", seen.last().url.encodedQuery)
+        school.audit(9, null)
+        assertEquals("limit=30&before=9", seen.last().url.encodedQuery)
+        assertEquals("The record was changed: entry 12 the entry was changed after it was written. Tell your developer.", auditCheckLine(school.verifyAudit()))
+        assertEquals("The record is intact: all 143 entries are as they were written.", auditCheckLine(AuditCheck(true, 143)))
     }
 
     @Test

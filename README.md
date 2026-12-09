@@ -32,9 +32,9 @@ One app, three kinds of staff, each with their own screens (the school's server 
 
 | Role | Gets |
 |---|---|
-| **Faculty** | The teaching screens: subjects, classes, scanning, scores, answer keys, and the School account screen (sign in, download classes, upload scans). No school tools. |
-| **Admin** | Everything faculty has, plus **School tools**: **People** (invite faculty, see who has signed in), **Answer keys to approve** (look over keys faculty submitted, approve or send back with a reason) and **Student links** (find a student, make their personal link, PIN and QR code, or take it back). |
-| **Superadmin** | Everything an admin has, plus invite admins, switch accounts off or on, sign people out everywhere, and **What each role may do** (switch each role's permissions, and what needs an admin's approval). |
+| **Faculty** | The teaching screens: subjects, classes, scanning, scores, answer keys, and the School account screen (sign in, download classes, upload scans). Under **School tools**: **Student links** for their own students, and **Release results** if the school allows it. |
+| **Admin** | Everything faculty has, plus under **School tools**: **People** (invite faculty, see who has signed in), **Subjects and classes** (create them, choose who teaches each class, add students), **Answer keys to approve**, **Corrections to approve** (with exactly which items change), **Release results** and **Student links** for anyone (link, PIN and QR code). |
+| **Superadmin** | Everything an admin has, plus invite admins, switch accounts off or on, sign people out everywhere, **School year and terms**, **What each role may do** (each role's permissions, and what needs an admin's approval) and the **Activity log** (who did what, with a check that nothing was changed afterwards). |
 
 A new person joins from the School account screen with the code emailed to them (**I have an invitation code**). Students don't use the app: they open a link and PIN on the school's web page.
 

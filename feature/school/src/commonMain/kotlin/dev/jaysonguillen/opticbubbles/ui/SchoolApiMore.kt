@@ -1,0 +1,173 @@
+package dev.jaysonguillen.opticbubbles.ui
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
+
+// ---- The calendar -------------------------------------------------------------------------------------------------------
+
+@Serializable data class TermEntry(val id: String, val name: String, val position: Int = 0, @SerialName("is_current") val isCurrent: Boolean = false)
+
+@Serializable
+data class YearEntry(
+    val id: String, val label: String, @SerialName("starts_on") val startsOn: String = "", @SerialName("ends_on") val endsOn: String = "",
+    @SerialName("is_current") val isCurrent: Boolean = false, val terms: List<TermEntry> = emptyList(),
+)
+
+// ---- Subjects, classes and who teaches them ------------------------------------------------------------------------------
+
+@Serializable data class YearRef(val id: String, val label: String = "")
+@Serializable data class TeacherRef(val id: String, val name: String)
+
+@Serializable
+data class ClassEntry(
+    val id: String, val name: String, val subject: SubjectRef, @SerialName("school_year") val schoolYear: YearRef,
+    val faculty: List<TeacherRef> = emptyList(), val archived: Boolean = false,
+)
+
+// ---- Corrections waiting for a decision ----------------------------------------------------------------------------------
+
+@Serializable data class ChangedItem(val item: Int, val from: String, val to: String)
+
+@Serializable
+data class WaitingCorrection(
+    val id: String, @SerialName("scan_id") val scanId: String, val student: String? = null, val key: String, @SerialName("class") val className: String,
+    @SerialName("requested_by") val requestedBy: String, @SerialName("reason_code") val reasonCode: String, @SerialName("reason_note") val reasonNote: String? = null,
+    @SerialName("score_before") val scoreBefore: Int, @SerialName("score_after") val scoreAfter: Int, val total: Int, val items: List<ChangedItem> = emptyList(),
+)
+
+// ---- The audit log ---------------------------------------------------------------------------------------------------------
+
+@Serializable
+data class AuditLine(
+    val id: Long, val at: String, @SerialName("actor_type") val actorType: String, val actor: String, val action: String, val summary: String,
+    @SerialName("entity_ref") val entityRef: String? = null,
+)
+
+@Serializable data class AuditPage(val entries: List<AuditLine> = emptyList(), @SerialName("next_before") val nextBefore: Long? = null)
+
+@Serializable
+data class AuditCheck(
+    val intact: Boolean, @SerialName("entries_checked") val entriesChecked: Int = 0,
+    @SerialName("first_broken_entry_id") val firstBrokenEntryId: Long? = null, val problem: String? = null,
+)
+
+// ---- Releasing results -------------------------------------------------------------------------------------------------------
+
+@Serializable private data class ReleasedClass(@SerialName("class") val schoolClass: SubjectRef)
+@Serializable private data class ReleasesListReply(val releases: List<ReleasedClass>)
+@Serializable private data class SchoolYearsListReply(@SerialName("school_years") val schoolYears: List<YearEntry>)
+@Serializable private data class SchoolClassesListReply(val classes: List<ClassEntry>)
+@Serializable private data class WaitingCorrectionsReply(val corrections: List<WaitingCorrection>)
+@Serializable private data class ReleaseToBody(@SerialName("class_id") val classId: String)
+@Serializable private data class NewSubjectBody(val name: String)
+@Serializable private data class NewClassBody(val name: String, @SerialName("school_year_id") val schoolYearId: String)
+@Serializable private data class NewStudentBody(val name: String, @SerialName("student_no") val studentNo: String? = null)
+@Serializable private data class NewYearBody(val label: String, @SerialName("starts_on") val startsOn: String, @SerialName("ends_on") val endsOn: String)
+@Serializable private data class NewTermBody(val name: String, val position: Int, @SerialName("starts_on") val startsOn: String, @SerialName("ends_on") val endsOn: String)
+@Serializable private data class TurnDownBody(val reason: String)
+
+suspend fun SchoolApi.schoolYears(): List<YearEntry> = session.get("/v1/school-years", SchoolYearsListReply.serializer()).schoolYears
+
+suspend fun SchoolApi.currentYear(): YearEntry? = schoolYears().firstOrNull { it.isCurrent }
+
+suspend fun SchoolApi.createYear(label: String, startsOn: String, endsOn: String) {
+    session.post("/v1/school-years", json.encodeToString(NewYearBody.serializer(), NewYearBody(label.trim(), startsOn.trim(), endsOn.trim())), JsonElement.serializer())
+}
+
+suspend fun SchoolApi.makeYearCurrent(yearId: String) {
+    session.post("/v1/school-years/$yearId/current", "{}", JsonElement.serializer())
+}
+
+suspend fun SchoolApi.createTerm(yearId: String, name: String, position: Int, startsOn: String, endsOn: String) {
+    session.post("/v1/school-years/$yearId/terms", json.encodeToString(NewTermBody.serializer(), NewTermBody(name.trim(), position, startsOn.trim(), endsOn.trim())), JsonElement.serializer())
+}
+
+suspend fun SchoolApi.makeTermCurrent(termId: String) {
+    session.post("/v1/terms/$termId/current", "{}", JsonElement.serializer())
+}
+
+suspend fun SchoolApi.subjectList(): List<SubjectRef> = session.get("/v1/subjects", SchoolSubjectsReply.serializer()).subjects
+
+suspend fun SchoolApi.createSubject(name: String) {
+    session.post("/v1/subjects", json.encodeToString(NewSubjectBody.serializer(), NewSubjectBody(name.trim())), JsonElement.serializer())
+}
+
+suspend fun SchoolApi.classes(yearId: String): List<ClassEntry> =
+    session.get("/v1/classes?school_year=$yearId", SchoolClassesListReply.serializer()).classes.filter { !it.archived }
+
+suspend fun SchoolApi.createClass(subjectId: String, name: String, yearId: String) {
+    session.post("/v1/subjects/$subjectId/classes", json.encodeToString(NewClassBody.serializer(), NewClassBody(name.trim(), yearId)), JsonElement.serializer())
+}
+
+suspend fun SchoolApi.assignTeacher(classId: String, teacherId: String) {
+    session.put("/v1/classes/$classId/faculty/$teacherId", null, JsonElement.serializer())
+}
+
+suspend fun SchoolApi.removeTeacher(classId: String, teacherId: String) = session.delete("/v1/classes/$classId/faculty/$teacherId")
+
+suspend fun SchoolApi.addStudent(classId: String, name: String, studentNo: String) {
+    session.post("/v1/classes/$classId/students", json.encodeToString(NewStudentBody.serializer(), NewStudentBody(name.trim(), studentNo.trim().takeIf { it.isNotEmpty() })), JsonElement.serializer())
+}
+
+/** The answer keys of a subject that are ready to score with (approved or locked). */
+suspend fun SchoolApi.readyKeys(subjectId: String): List<KeyToApprove> =
+    listOf("approved", "locked").flatMap { status -> session.get("/v1/subjects/$subjectId/keys?status=$status", KeysToApproveReply.serializer()).keys }.sortedBy { it.name }
+
+/** The ids of the classes this key's results are released to. */
+suspend fun SchoolApi.releasedClasses(keyId: String): Set<String> =
+    session.get("/v1/keys/$keyId/releases", ReleasesListReply.serializer()).releases.map { it.schoolClass.id }.toSet()
+
+suspend fun SchoolApi.releaseTo(keyId: String, classId: String) {
+    session.post("/v1/keys/$keyId/releases", json.encodeToString(ReleaseToBody.serializer(), ReleaseToBody(classId)), JsonElement.serializer())
+}
+
+suspend fun SchoolApi.withdrawFrom(keyId: String, classId: String) = session.delete("/v1/keys/$keyId/releases/$classId")
+
+suspend fun SchoolApi.waitingCorrections(): List<WaitingCorrection> = session.get("/v1/corrections", WaitingCorrectionsReply.serializer()).corrections
+
+suspend fun SchoolApi.approveCorrection(correctionId: String) {
+    session.post("/v1/corrections/$correctionId/approve", "{}", JsonElement.serializer())
+}
+
+suspend fun SchoolApi.turnDownCorrection(correctionId: String, reason: String) {
+    session.post("/v1/corrections/$correctionId/reject", json.encodeToString(TurnDownBody.serializer(), TurnDownBody(reason.trim())), JsonElement.serializer())
+}
+
+suspend fun SchoolApi.audit(before: Long?, actionPrefix: String?): AuditPage {
+    val query = buildList {
+        add("limit=30")
+        if (before != null) add("before=$before")
+        if (!actionPrefix.isNullOrEmpty()) add("action=${actionPrefix.encodeUrl()}")
+    }.joinToString("&")
+    return session.get("/v1/audit?$query", AuditPage.serializer())
+}
+
+suspend fun SchoolApi.verifyAudit(): AuditCheck = session.get("/v1/audit/verify", AuditCheck.serializer())
+
+/** "Item 3: B to A, item 5: _ to C". Blank, multiple and partial marks are named. */
+fun describeChanges(items: List<ChangedItem>): String = items.joinToString(", ") { "item ${it.item}: ${markName(it.from)} to ${markName(it.to)}" }
+
+private fun markName(mark: String) = when (mark) { "_" -> "blank"; "*" -> "two marked"; "~" -> "partly shaded"; else -> mark }
+
+fun reasonLabel(code: String) = when (code) {
+    "misread" -> "Misread"
+    "faint_pencil" -> "Faint pencil"
+    "erasure" -> "Erasure"
+    "multiple_marks" -> "More than one mark"
+    else -> "Other"
+}
+
+/** The areas of the school screens a person gets: by role, and for faculty also by what their school switched on. */
+fun areasFor(role: String, allows: (String) -> Boolean): List<SchoolArea> = when (role) {
+    "superadmin" -> listOf(
+        SchoolArea.People, SchoolArea.Teaching, SchoolArea.Keys, SchoolArea.Corrections, SchoolArea.Releases, SchoolArea.StudentLinks,
+        SchoolArea.Calendar, SchoolArea.Permissions, SchoolArea.Audit,
+    )
+    "admin" -> listOf(SchoolArea.People, SchoolArea.Teaching, SchoolArea.Keys, SchoolArea.Corrections, SchoolArea.Releases, SchoolArea.StudentLinks)
+    "faculty" -> buildList {
+        add(SchoolArea.StudentLinks)
+        if (allows(Capabilities.RELEASE_RESULTS)) add(SchoolArea.Releases)
+    }
+    else -> emptyList()
+}
