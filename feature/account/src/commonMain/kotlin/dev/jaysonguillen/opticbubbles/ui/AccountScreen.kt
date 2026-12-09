@@ -35,13 +35,13 @@ import dev.jaysonguillen.opticbubbles.network.SessionState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
-/** Signing in to the school's server, and once signed in, who you are and what you may do. Signing in is optional: the app works without it. */
+/** Who is signed in to the school's server and what they may do, with a way to sign out. (Signed out, the app shows [SignInScreen] instead.) */
 @Composable
 fun AccountScreen(session: SessionManager, repository: Repository, onBack: () -> Unit) {
     val state by session.state.collectAsState()
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
-        topBar = { OpticTopBar("School account", subtitle = "Optional", onBack = onBack) },
+        topBar = { OpticTopBar("School account", subtitle = "Your sign-in", onBack = onBack) },
     ) { padding ->
         Column(
             Modifier.fillMaxSize().padding(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding()).verticalScroll(rememberScrollState()).padding(16.dp),
@@ -74,7 +74,7 @@ private fun SignInForm(session: SessionManager, notice: String?) {
         Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Sign in to your school", style = MaterialTheme.typography.titleMedium)
             Text(
-                "Your school gives you the server address, a school name and an account. Everything you do now keeps working without signing in.",
+                "Your school gives you the server address, a school name and an account.",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             (notice ?: problem)?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
@@ -298,5 +298,24 @@ private fun InvitationForm(session: SessionManager) {
             }
             if (!open) report?.let { Text(it, color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface) }
         }
+    }
+}
+
+/**
+ * The first screen of the app, and the only one until someone signs in: the app does nothing without a school account, because the school's server is
+ * where its classes, students, answer keys and results live.
+ */
+@Composable
+fun SignInScreen(session: SessionManager) {
+    val state by session.state.collectAsState()
+    val notice = (state as? SessionState.SignedOut)?.let { signedOutNotice(it.reason) }
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 32.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Text("OpticBubbles", style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.primary)
+        Text("Sign in to your school to start.", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        SignInForm(session, notice)
+        InvitationForm(session)
     }
 }
