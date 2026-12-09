@@ -3,11 +3,13 @@
 package dev.jaysonguillen.opticbubbles
 
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import dev.jaysonguillen.opticbubbles.network.DeviceInfo
 import dev.jaysonguillen.opticbubbles.network.KeychainSecretStorage
 import dev.jaysonguillen.opticbubbles.network.SecureSessionStore
 import dev.jaysonguillen.opticbubbles.network.SessionManager
+import dev.jaysonguillen.opticbubbles.network.SessionState
 import dev.jaysonguillen.opticbubbles.network.defaultHttpEngine
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -55,7 +57,11 @@ fun MainViewController() = ComposeUIViewController {
         SessionManager(defaultHttpEngine(), SecureSessionStore(KeychainSecretStorage()), DeviceInfo("ios", platform.UIKit.UIDevice.currentDevice.model, "1.0"))
     }
     LaunchedEffect(Unit) { session.restore() }
-    key(generation) {
+    // Each account has its own database on this phone, opened as soon as someone signs in (before anything is shown from it).
+    val sessionState by session.state.collectAsState()
+    val accountKey = (sessionState as? SessionState.SignedIn)?.account?.databaseKey()
+    val activeAccount = remember(accountKey) { database.useAccount(accountKey); accountKey }
+    key(generation, activeAccount) {
         AppKoin(
             platformModule(
                 repository = { database.repository },

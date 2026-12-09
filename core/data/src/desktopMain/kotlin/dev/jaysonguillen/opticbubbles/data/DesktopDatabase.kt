@@ -17,11 +17,23 @@ import java.util.Properties
  *
  * [file] is where the database starts; after restores the current database is a sibling file with a numbered name.
  */
-class DesktopLocalDatabase(private val file: File = defaultFile()) {
+class DesktopLocalDatabase(private val startFile: File = defaultFile()) {
+    private var file: File = startFile
+
     /** The folder the app keeps its database and related files in. */
-    val folder: File = file.absoluteFile.parentFile
-    private val baseName = file.nameWithoutExtension
-    private val pointer = File(folder, "$baseName.current")
+    val folder: File = startFile.absoluteFile.parentFile
+
+    /**
+     * Where the open database and its numbered replacements live: [folder] itself before anyone signs in, and a separate `accounts` folder for
+     * signed-in accounts, so the cleanup of one database's old copies can never touch another's files.
+     */
+    private var directory: File = folder
+    private var baseName = file.nameWithoutExtension
+    private var pointer = File(directory, "$baseName.current")
+
+    /** Whose data is open: null before anyone signs in, otherwise the account's [databaseKey]. */
+    var account: String? = null
+        private set
 
     /** The database file in use right now. */
     var currentFile: File = readPointer()
@@ -35,13 +47,31 @@ class DesktopLocalDatabase(private val file: File = defaultFile()) {
         removeOldDatabases()
     }
 
+    /**
+     * Switches to [accountKey]'s own database (made on first use), or back to the one used before anyone signs in when it is null. Each account
+     * has a separate file, so what one person has on this computer is never shown to another. The previous database is closed.
+     */
+    fun useAccount(accountKey: String?) {
+        if (accountKey == account) return
+        runCatching { driver.close() }
+        account = accountKey
+        directory = if (accountKey == null) folder else File(folder, "accounts")
+        file = if (accountKey == null) startFile else File(directory, "$accountKey.db")
+        baseName = file.nameWithoutExtension
+        pointer = File(directory, "$baseName.current")
+        currentFile = readPointer()
+        driver = open(currentFile)
+        repository = Repository(openDatabase(driver), now = System::currentTimeMillis)
+        removeOldDatabases()
+    }
+
     private fun readPointer(): File {
-        val named = runCatching { pointer.readText().trim() }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { File(folder, it) }
+        val named = runCatching { pointer.readText().trim() }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { File(directory, it) }
         return if (named != null && named.exists()) named else file
     }
 
     private fun open(target: File): JdbcSqliteDriver {
-        folder.mkdirs()
+        target.absoluteFile.parentFile.mkdirs()
         // Foreign keys are a per-connection setting, and the driver opens one connection per thread.
         val properties = Properties().apply { setProperty("foreign_keys", "true") }
         return JdbcSqliteDriver("jdbc:sqlite:${target.absolutePath}", properties, OpticBubblesDb.Schema)
@@ -68,7 +98,7 @@ class DesktopLocalDatabase(private val file: File = defaultFile()) {
         if (counts is RestoreResult.Rejected) return counts
 
         backupTo(safetyCopy)
-        val incoming = File(folder, "$baseName-${System.currentTimeMillis()}.db")
+        val incoming = File(directory, "$baseName-${System.currentTimeMillis()}.db")
         return try {
             source.copyTo(incoming, overwrite = true)
             val reopened = open(incoming)
@@ -91,7 +121,7 @@ class DesktopLocalDatabase(private val file: File = defaultFile()) {
 
     /** Deletes databases a restore has replaced. Skipped quietly for any that are still locked. */
     private fun removeOldDatabases() {
-        val stale = folder.listFiles { candidate ->
+        val stale = directory.listFiles { candidate ->
             val name = candidate.name
             name != currentFile.name && (name == "$baseName.db" || (name.startsWith("$baseName-") && ".db" in name))
         } ?: return
