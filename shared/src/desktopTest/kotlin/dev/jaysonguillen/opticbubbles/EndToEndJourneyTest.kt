@@ -122,7 +122,7 @@ class EndToEndJourneyTest {
     private fun superadminLooksOverTheSchool() {
         step = 0
         runComposeUiTest {
-            val window = openApp("superadmin", "demo-admin@example.test", "demo-password-2026")
+            val window = openApp("superadmin", "demo-superadmin@example.test", "demo-password-2026")
             waitText("Sign in to your school to start.")
             window.let { signIn() }
             tapIcon("School tools")
