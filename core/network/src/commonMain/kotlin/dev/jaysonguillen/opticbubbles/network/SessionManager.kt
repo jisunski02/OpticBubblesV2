@@ -57,6 +57,11 @@ class SessionManager(
     private val mutableState = MutableStateFlow<SessionState>(SessionState.SignedOut())
     val state: StateFlow<SessionState> = mutableState.asStateFlow()
 
+    private val mutableRestored = MutableStateFlow(false)
+
+    /** False until [restore] has finished looking for a saved sign-in, so the app doesn't flash the sign-in screen at someone who is already signed in. */
+    val restored: StateFlow<Boolean> = mutableRestored.asStateFlow()
+
     private var accessToken: String? = null
     private var refreshToken: String? = null
     private var schoolSlug: String = ""
@@ -65,16 +70,20 @@ class SessionManager(
 
     /** Opens the app on what was remembered: signs in again with the stored refresh token, or goes on offline with what it remembers. */
     suspend fun restore() {
-        val saved = store.load() ?: return mutableState.emit(SessionState.SignedOut())
-        refreshToken = saved.refreshToken
-        schoolSlug = saved.schoolSlug
         try {
-            val reply = callRefresh(saved.serverUrl, saved.refreshToken)
-            adopt(saved.serverUrl, saved.schoolSlug, reply)
-        } catch (failure: NetworkException) {
-            mutableState.emit(SessionState.SignedIn(saved.account, saved.serverUrl, offline = true))
-        } catch (failure: ApiException) {
-            endSession(if (failure.isAccountProblem) SignedOutReason.AccountDisabled else SignedOutReason.SessionEnded)
+            val saved = store.load() ?: return mutableState.emit(SessionState.SignedOut())
+            refreshToken = saved.refreshToken
+            schoolSlug = saved.schoolSlug
+            try {
+                val reply = callRefresh(saved.serverUrl, saved.refreshToken)
+                adopt(saved.serverUrl, saved.schoolSlug, reply)
+            } catch (failure: NetworkException) {
+                mutableState.emit(SessionState.SignedIn(saved.account, saved.serverUrl, offline = true))
+            } catch (failure: ApiException) {
+                endSession(if (failure.isAccountProblem) SignedOutReason.AccountDisabled else SignedOutReason.SessionEnded)
+            }
+        } finally {
+            mutableRestored.value = true
         }
     }
 
@@ -85,6 +94,7 @@ class SessionManager(
         val response = send(HttpMethod.Post, base + "/v1/auth/login", json.encodeToString(LoginBody.serializer(), body), token = null)
         val reply = decode(TokenReply.serializer(), response)
         adopt(base, body.school, reply)
+        mutableRestored.value = true
     }
 
     /**

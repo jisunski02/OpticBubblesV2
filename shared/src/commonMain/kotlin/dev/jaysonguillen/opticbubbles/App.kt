@@ -47,6 +47,10 @@ import dev.jaysonguillen.opticbubbles.network.SessionManager
 import dev.jaysonguillen.opticbubbles.network.SessionState
 import dev.jaysonguillen.opticbubbles.network.access
 import dev.jaysonguillen.opticbubbles.ui.BlockedScreen
+import dev.jaysonguillen.opticbubbles.ui.SignInScreen
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.ui.Alignment
 import dev.jaysonguillen.opticbubbles.ui.LocalPermissions
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.produceState
@@ -153,6 +157,7 @@ fun App(
     val transfer = appInject<DataTransfer>()
     val session = appInject<SessionManager>()
     val sessionState by session.state.collectAsState()
+    val restored by session.restored.collectAsState()
     val now by produceState(Clock.System.now()) { while (true) { delay(60_000); value = Clock.System.now() } }
     val access = remember(sessionState, now) { sessionState.access(now) }
     val permissions = remember(access) { policyPermissions(access) }
@@ -183,6 +188,15 @@ fun App(
     OpticTheme {
         CompositionLocalProvider(LocalPassingMark provides passingMark, LocalSheetHeader provides sheetHeader, LocalPermissions provides permissions) {
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                // Nothing in the app works without a school account, so the sign-in comes first.
+                if (!restored) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                    return@Surface
+                }
+                if (sessionState is SessionState.SignedOut) {
+                    SignInScreen(session)
+                    return@Surface
+                }
                 if (access is Access.Blocked) {
                     BlockedScreen(access.reason, session)
                     return@Surface

@@ -90,7 +90,15 @@ class AppNavigationTest {
       }
     }
 
-    private fun quietSession() = SessionManager(MockEngine { respond("", HttpStatusCode.NotFound) }, InMemorySessionStore(), DeviceInfo("desktop", "Test", "1"))
+    /** The app only works signed in, so tests that are about the screens start as a teacher whose school allows everything the screens offer. */
+    private fun quietSession() = signedInSession(allowed = listOf("manage_students", "manage_keys", "correct_scores", "release_results"))
+
+    /** A session with no saved sign-in, as on the first run: the app shows its sign-in screen. */
+    private fun signedOutSession(): SessionManager {
+        val session = SessionManager(MockEngine { respond("", HttpStatusCode.NotFound) }, InMemorySessionStore(), DeviceInfo("desktop", "Test", "1"))
+        kotlinx.coroutines.runBlocking { session.restore() }
+        return session
+    }
 
     /** A session already signed in as a teacher whose school has [status] and the given capabilities on, as a fake server would say. */
     private fun signedInSession(status: String = "active", allowed: List<String> = emptyList(), validUntil: String = "2999-01-01T00:00:00Z", role: String = "faculty"): SessionManager {
@@ -181,7 +189,7 @@ class AppNavigationTest {
         val shortcuts: List<Pair<String, () -> Unit>> = listOf(
             "Answer sheets and grading" to { onNodeWithContentDescription("Sheet settings").performClick() },
             "Keep your records safe" to { onNodeWithContentDescription("Backup and restore").performClick() },
-            "Sign in to your school" to { onNodeWithContentDescription("School account").performClick() },
+            "Your school's classes" to { onNodeWithContentDescription("School account").performClick() },
             "Exams with several parts, passed on a general average" to { onNodeWithText("Board exams").performClick() },
         )
         for ((marker, open) in shortcuts) {
@@ -304,8 +312,8 @@ class AppNavigationTest {
         waitForText("This account is switched off")
         waitForNoText("My subjects")
         onNodeWithText("Sign out").performClick()
-        waitForText("My subjects")
-        waitForText("Math")
+        waitForText("Sign in to your school to start.")
+        waitForNoText("My subjects")
     }
 
     @Test
@@ -347,25 +355,25 @@ class AppNavigationTest {
     }
 
     @Test
-    fun theSignInFormOpensFilledInWhenTheAppShellAsksForItAndStillWaitsForTheButton() = runComposeUiTest {
-        prefill = SignInPrefill("http://localhost:8080", "demo", "teacher@example.test", "secret-password")
-        showApp()
-        waitForText("My subjects")
-        onNodeWithContentDescription("School account").performClick()
-        waitForText("Sign in to your school")
-        waitForText("http://localhost:8080")
-        waitForText("demo")
-        waitForText("teacher@example.test")
-        waitForNoText("Signed in")
+    fun theFirstThingTheAppShowsIsTheSignInAndNothingElseIsReachableUntilSomeoneSignsIn() = runComposeUiTest {
+        database.repository.addSubject("Math")
+        showApp(session = signedOutSession())
+        waitForText("Sign in to your school to start.")
         waitForText("Sign in")
+        waitForNoText("My subjects")
+        waitForNoText("Math")
+        waitForNoDescription("School account")
+        waitForNoDescription("School tools")
     }
 
     @Test
-    fun someoneNotSignedInHasNoSchoolTools() = runComposeUiTest {
-        showApp()
-        waitForText("My subjects")
-        waitForDescription("School account")
-        waitForNoDescription("School tools")
+    fun theSignInScreenOpensFilledInWhenTheAppShellAsksForItAndStillWaitsForTheButton() = runComposeUiTest {
+        prefill = SignInPrefill("http://localhost:8080", "demo", "teacher@example.test", "secret-password")
+        showApp(session = signedOutSession())
+        waitForText("Sign in to your school to start.")
+        waitForText("http://localhost:8080")
+        waitForText("teacher@example.test")
+        waitForNoText("My subjects")
     }
 
     @Test
