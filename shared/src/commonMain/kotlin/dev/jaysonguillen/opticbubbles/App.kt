@@ -69,7 +69,17 @@ import dev.jaysonguillen.opticbubbles.ui.PermissionsScreen
 import dev.jaysonguillen.opticbubbles.ui.SchoolApi
 import dev.jaysonguillen.opticbubbles.ui.SchoolArea
 import dev.jaysonguillen.opticbubbles.ui.SchoolHubScreen
-import dev.jaysonguillen.opticbubbles.ui.schoolAreasFor
+import dev.jaysonguillen.opticbubbles.ui.areasFor
+import dev.jaysonguillen.opticbubbles.ui.TeachingScreen
+import dev.jaysonguillen.opticbubbles.ui.CorrectionsScreen
+import dev.jaysonguillen.opticbubbles.ui.ReleasesScreen
+import dev.jaysonguillen.opticbubbles.ui.CalendarScreen
+import dev.jaysonguillen.opticbubbles.ui.AuditScreen
+import dev.jaysonguillen.opticbubbles.navigation.TeachingRoute
+import dev.jaysonguillen.opticbubbles.navigation.CorrectionsRoute
+import dev.jaysonguillen.opticbubbles.navigation.ReleasesRoute
+import dev.jaysonguillen.opticbubbles.navigation.CalendarRoute
+import dev.jaysonguillen.opticbubbles.navigation.AuditRoute
 import dev.jaysonguillen.opticbubbles.navigation.ExamineeRoute
 import dev.jaysonguillen.opticbubbles.navigation.GeneratorRoute
 import dev.jaysonguillen.opticbubbles.navigation.KeyEditorRoute
@@ -148,7 +158,8 @@ fun App(
     val permissions = remember(access) { policyPermissions(access) }
     // The role decides which school tools exist at all: faculty have none, an admin has the people, a superadmin the people and the permissions.
     val role = (sessionState as? SessionState.SignedIn)?.account?.user?.role
-    val schoolRole = role?.takeIf { access is Access.Allowed && schoolAreasFor(it).isNotEmpty() }
+    val schoolAreas = if (access is Access.Allowed && role != null) areasFor(role) { capability -> permissions.allows(capability) } else emptyList()
+    val schoolRole = role?.takeIf { schoolAreas.isNotEmpty() }
     val schoolApi = remember(session) { SchoolApi(session) }
     // While signed in, ask the server now and then, so a change the school makes reaches this device without a restart.
     val signedIn = sessionState is SessionState.SignedIn
@@ -226,16 +237,26 @@ fun App(
                     composable<DataRoute> { DataScreen(transfer, onBack = ::pop) }
                     composable<SchoolRoute> {
                         val role = schoolRole ?: ""
-                        SchoolHubScreen(role, (sessionState as? SessionState.SignedIn)?.account?.school?.name ?: "School", onOpen = { area ->
+                        SchoolHubScreen(role, schoolAreas, (sessionState as? SessionState.SignedIn)?.account?.school?.name ?: "School", onOpen = { area ->
                             push(when (area) {
                                 SchoolArea.People -> PeopleRoute
                                 SchoolArea.Keys -> KeyApprovalsRoute
                                 SchoolArea.StudentLinks -> StudentLinksRoute
                                 SchoolArea.Permissions -> PermissionsRoute
+                                SchoolArea.Teaching -> TeachingRoute
+                                SchoolArea.Corrections -> CorrectionsRoute
+                                SchoolArea.Releases -> ReleasesRoute
+                                SchoolArea.Calendar -> CalendarRoute
+                                SchoolArea.Audit -> AuditRoute
                             })
                         }, onBack = ::pop)
                     }
                     composable<PeopleRoute> { PeopleScreen(schoolApi, schoolRole ?: "", onBack = ::pop) }
+                    composable<TeachingRoute> { TeachingScreen(schoolApi, onBack = ::pop) }
+                    composable<CorrectionsRoute> { CorrectionsScreen(schoolApi, onBack = ::pop) }
+                    composable<ReleasesRoute> { ReleasesScreen(schoolApi, onBack = ::pop) }
+                    composable<CalendarRoute> { CalendarScreen(schoolApi, onBack = ::pop) }
+                    composable<AuditRoute> { AuditScreen(schoolApi, onBack = ::pop) }
                     composable<KeyApprovalsRoute> { KeyApprovalsScreen(schoolApi, onBack = ::pop) }
                     composable<StudentLinksRoute> { StudentLinksScreen(schoolApi, onBack = ::pop) }
                     composable<PermissionsRoute> { PermissionsScreen(schoolApi, onBack = ::pop) }

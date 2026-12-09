@@ -90,7 +90,7 @@ class AppNavigationTest {
 
     /** A session already signed in as a teacher whose school has [status] and the given capabilities on, as a fake server would say. */
     private fun signedInSession(status: String = "active", allowed: List<String> = emptyList(), validUntil: String = "2999-01-01T00:00:00Z", role: String = "faculty"): SessionManager {
-        val capabilities = listOf("manage_students", "manage_keys", "correct_scores").joinToString(",") { "\"$it\":{\"allowed\":${it in allowed}}" }
+        val capabilities = listOf("manage_students", "manage_keys", "correct_scores", "release_results").joinToString(",") { "\"$it\":{\"allowed\":${it in allowed}}" }
         val reply = """{"access_token":"a","refresh_token":"r","user":{"id":"U","name":"Mia","email":"mia@school.test","role":"$role"},"school":{"id":"S","name":"Demo School"},"policy":{"version":1,"status":"$status","capabilities":{$capabilities},"valid_until":"$validUntil"}}"""
         val session = SessionManager(
             MockEngine { respond(reply, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json")) },
@@ -343,11 +343,32 @@ class AppNavigationTest {
     }
 
     @Test
-    fun aTeacherAndSomeoneNotSignedInHaveNoSchoolTools() = runComposeUiTest {
-        showApp(session = signedInSession(role = "faculty"))
+    fun someoneNotSignedInHasNoSchoolTools() = runComposeUiTest {
+        showApp()
         waitForText("My subjects")
         waitForDescription("School account")
         waitForNoDescription("School tools")
+    }
+
+    @Test
+    fun aTeacherGetsOnlyTheirStudentLinksUntilTheSchoolAllowsReleasing() = runComposeUiTest {
+        showApp(session = signedInSession(role = "faculty"))
+        waitForText("My subjects")
+        onNodeWithContentDescription("School tools").performClick()
+        waitForText("Faculty tools")
+        waitForText("Student links")
+        waitForNoText("Release results")
+        waitForNoText("People")
+        waitForNoText("Subjects and classes")
+    }
+
+    @Test
+    fun aTeacherWhoseSchoolAllowsReleasingSeesThatToo() = runComposeUiTest {
+        showApp(session = signedInSession(role = "faculty", allowed = listOf("release_results")))
+        waitForText("My subjects")
+        onNodeWithContentDescription("School tools").performClick()
+        waitForText("Faculty tools")
+        waitForText("Release results")
     }
 
     @Test
@@ -359,7 +380,12 @@ class AppNavigationTest {
         waitForText("People")
         waitForText("Answer keys to approve")
         waitForText("Student links")
+        waitForText("Subjects and classes")
+        waitForText("Corrections to approve")
+        waitForText("Release results")
         waitForNoText("What each role may do")
+        waitForNoText("School year and terms")
+        waitForNoText("Activity log")
     }
 
     @Test
@@ -372,6 +398,8 @@ class AppNavigationTest {
         waitForText("Answer keys to approve")
         waitForText("Student links")
         waitForText("What each role may do")
+        waitForText("School year and terms")
+        waitForText("Activity log")
         back()
         waitForText("My subjects")
     }

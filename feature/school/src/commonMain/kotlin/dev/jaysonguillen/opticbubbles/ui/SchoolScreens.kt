@@ -42,15 +42,20 @@ fun schoolProblem(failure: Throwable): String = signInProblem(failure)
 
 /** The school area. What is on it depends on the role: the people for an admin, the people and what each role may do for a superadmin. */
 @Composable
-fun SchoolHubScreen(role: String, schoolName: String, onOpen: (SchoolArea) -> Unit, onBack: () -> Unit) {
+fun SchoolHubScreen(role: String, areas: List<SchoolArea>, schoolName: String, onOpen: (SchoolArea) -> Unit, onBack: () -> Unit) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = { OpticTopBar(schoolName, subtitle = "${roleLabel(role)} tools", onBack = onBack) },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(top = padding.calculateTopPadding()).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            for (area in schoolAreasFor(role)) {
+            for (area in areas) {
                 val (title, text) = when (area) {
                     SchoolArea.People -> "People" to if (canManageAccounts(role)) "Invite admins and faculty, switch accounts off or on, and sign people out." else "Invite faculty and see who is in your school."
+                    SchoolArea.Teaching -> "Subjects and classes" to "Set up subjects and classes, choose who teaches each class, and add students."
+                    SchoolArea.Corrections -> "Corrections to approve" to "Score corrections faculty asked for, with exactly which items would change."
+                    SchoolArea.Releases -> "Release results" to "Choose which classes can see the results of an exam on their web page."
+                    SchoolArea.Calendar -> "School year and terms" to "Set up the school year and its terms, and which one is current."
+                    SchoolArea.Audit -> "Activity log" to "Who did what and when, and a check that nothing was changed afterwards."
                     SchoolArea.Keys -> "Answer keys to approve" to "Look over the keys faculty have made, then approve them for scoring or send them back."
                     SchoolArea.StudentLinks -> "Student links" to "Give a student their personal link, PIN and QR code to see their released results on a web page."
                     SchoolArea.Permissions -> "What each role may do" to "Switch what faculty, admins and students are allowed to do, and what needs an admin's approval."
