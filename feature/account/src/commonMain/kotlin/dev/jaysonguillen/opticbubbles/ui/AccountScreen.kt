@@ -60,10 +60,11 @@ fun AccountScreen(session: SessionManager, repository: Repository, onBack: () ->
 
 @Composable
 private fun SignInForm(session: SessionManager, notice: String?) {
-    var server by remember { mutableStateOf("") }
-    var school by remember { mutableStateOf("") }
-    var email by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
+    val prefill = LocalSignInPrefill.current
+    var server by remember { mutableStateOf(prefill.server) }
+    var school by remember { mutableStateOf(prefill.school) }
+    var email by remember { mutableStateOf(prefill.email) }
+    var password by remember { mutableStateOf(prefill.password) }
     var working by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()

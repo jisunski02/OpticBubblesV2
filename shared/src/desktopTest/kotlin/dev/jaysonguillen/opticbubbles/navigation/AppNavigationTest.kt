@@ -6,6 +6,8 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.printToString
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
+import dev.jaysonguillen.opticbubbles.ui.LocalSignInPrefill
+import dev.jaysonguillen.opticbubbles.ui.SignInPrefill
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpHeaders
@@ -69,8 +71,10 @@ class AppNavigationTest {
     /** The request the app last handed the camera screen, so a test can play the camera's part. */
     private var scanRequest: ScannerRequest? = null
 
+    private var prefill = SignInPrefill()
+
     private fun ComposeUiTest.showApp(startMessage: String? = null, scanFromFiles: Boolean = false, session: SessionManager = quietSession()) = setContent {
-      CompositionLocalProvider(LocalScanFromFiles provides scanFromFiles) {
+      CompositionLocalProvider(LocalScanFromFiles provides scanFromFiles, LocalSignInPrefill provides prefill) {
         val scanner: ScannerScreen = { request -> scanRequest = request; Text("Fake camera") }
         AppKoin(
             platformModule(
@@ -340,6 +344,20 @@ class AppNavigationTest {
         onNodeWithText("Classes").performClick()
         onNodeWithText("7-Sampaguita").performClick()
         waitForDescription("Add student")
+    }
+
+    @Test
+    fun theSignInFormOpensFilledInWhenTheAppShellAsksForItAndStillWaitsForTheButton() = runComposeUiTest {
+        prefill = SignInPrefill("http://localhost:8080", "demo", "teacher@example.test", "secret-password")
+        showApp()
+        waitForText("My subjects")
+        onNodeWithContentDescription("School account").performClick()
+        waitForText("Sign in to your school")
+        waitForText("http://localhost:8080")
+        waitForText("demo")
+        waitForText("teacher@example.test")
+        waitForNoText("Signed in")
+        waitForText("Sign in")
     }
 
     @Test

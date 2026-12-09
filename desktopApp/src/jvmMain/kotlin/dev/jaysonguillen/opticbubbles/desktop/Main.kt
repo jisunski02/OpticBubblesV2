@@ -8,6 +8,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
+import dev.jaysonguillen.opticbubbles.ui.LocalSignInPrefill
+import dev.jaysonguillen.opticbubbles.ui.SignInPrefill
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -104,7 +106,7 @@ fun main() = application {
             }
         } else {
             key(generation) {
-                CompositionLocalProvider(LocalScanFromFiles provides true) {
+                CompositionLocalProvider(LocalScanFromFiles provides true, LocalSignInPrefill provides remember { SignInPrefill.from(System::getenv) }) {
                 AppKoin(
                     platformModule(
                         repository = { database.repository },
