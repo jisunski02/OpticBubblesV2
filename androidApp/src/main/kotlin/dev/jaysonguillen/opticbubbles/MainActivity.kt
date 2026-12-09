@@ -66,6 +66,19 @@ class MainActivity : ComponentActivity() {
 
     private val restorePicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) restoreFrom(uri) }
 
+    private lateinit var session: SessionManager
+
+    /** Leaving the screen tells the server this phone is going away; coming back is noticed by the app's next request (or at once, below). */
+    override fun onStop() {
+        super.onStop()
+        lifecycleScope.launch { session.goAway() }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (::session.isInitialized) lifecycleScope.launch { runCatching { session.refreshAccount() } }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
@@ -78,9 +91,12 @@ class MainActivity : ComponentActivity() {
             startUndoRestore = ::undoRestore,
             launchTextPicker = { onText -> textWanted = onText; textPicker.launch(arrayOf("text/*", "application/csv", "application/vnd.ms-excel")) },
         )
-        val session = SessionManager(defaultHttpEngine(), SecureSessionStore(AndroidSecretStorage(this)), DeviceInfo("android", android.os.Build.MODEL ?: "Android", "1.0"))
+        session = SessionManager(defaultHttpEngine(), SecureSessionStore(AndroidSecretStorage(this)), DeviceInfo("android", android.os.Build.MODEL ?: "Android", "1.0"))
         setContent {
             androidx.compose.runtime.LaunchedEffect(Unit) { session.restore() }
+            // Visible means the activity is started (on screen), not only focused: a phone in split screen still shows it.
+            val lifecycleState by androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
+            val appVisible = lifecycleState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
             // Each account has its own database on this phone, opened as soon as someone signs in (before anything is shown from it).
             val sessionState by session.state.collectAsState()
             val accountKey = (sessionState as? SessionState.SignedIn)?.account?.databaseKey()
@@ -109,7 +125,7 @@ class MainActivity : ComponentActivity() {
                             session = session,
                         ),
                     ) {
-                        App(startMessage = notice)
+                        App(startMessage = notice, active = appVisible)
                     }
                 }
             }

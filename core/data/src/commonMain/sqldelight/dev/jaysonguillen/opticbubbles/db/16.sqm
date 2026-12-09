@@ -1,0 +1,5 @@
+-- v16 -> v17: scores that came down from the school's server, remembered by the server's id so a download never saves the same sheet twice.
+CREATE TABLE remoteScan (
+    remoteId TEXT NOT NULL PRIMARY KEY,
+    resultId INTEGER NOT NULL UNIQUE REFERENCES scanResult(id) ON DELETE CASCADE
+);

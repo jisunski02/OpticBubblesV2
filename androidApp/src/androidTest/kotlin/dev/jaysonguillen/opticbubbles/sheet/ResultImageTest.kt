@@ -129,9 +129,9 @@ class ResultImageTest {
         // the glyph itself is white on the disc, so the very centre is light
         fun light(xMm: Float, yMm: Float): Boolean { val s = bmp.width / 210f; val c = bmp.getPixel((xMm * s).toInt(), (yMm * s).toInt()); return Color.red(c) > 200 && Color.green(c) > 200 && Color.blue(c) > 200 }
         val b1 = bubble(1, 0); assertTrue("item 1 should carry a white tick", (-2..2).any { dx -> (-2..2).any { dy -> light(b1.cx + 0.1f * dx, b1.cy + 0.45f + 0.1f * dy) } })
-        // the right letter after the row of a wrong item
+        // no letter is written after the row of a wrong item: the green ring and tick on the right bubble already say it
         val (lx, ly) = bubble(3, spec.choices - 1).let { it.cx + ringMm + 1.6f to it.cy }
-        assertTrue("item 3 should show its right letter at the end of the row", (-8..8).any { dx -> near(bmp, lx + 0.15f * dx, ly, ::isGreen) })
+        assertTrue("item 3 should not write its right letter at the end of the row", (-8..8).none { dx -> near(bmp, lx + 0.15f * dx, ly, ::isGreen) })
 
         saveForInspection("annotated-20.jpg", out)
     }

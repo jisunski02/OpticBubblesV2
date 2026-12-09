@@ -4,8 +4,8 @@ import dev.jaysonguillen.opticbubbles.data.AnswerKey
 import dev.jaysonguillen.opticbubbles.data.ScanResult
 
 /**
- * The green and red marking drawn over a scanned sheet: green rings on correct answers, red on wrong ones with the
- * right answer ringed in green, a tick or a cross on what the student shaded, the right answer ticked (with its letter at the end of the row on wrong items), and the score at the top. The student's name is left off on purpose.
+ * The green and red marking drawn over a scanned sheet: green rings on correct answers (and on every other right answer of an item that takes several), red on wrong ones with the
+ * right answer ringed in green, a tick or a cross on what the student shaded, every accepted answer ticked in green on a wrong item, and the score at the top. The student's name is left off on purpose.
  */
 object ResultMarks {
     const val GREEN: Int = 0xFF1B9E3E.toInt()
@@ -43,13 +43,14 @@ object ResultMarks {
             val marked = answers[q - 1]
             if (key.accepts(q - 1, marked)) {
                 at[q to (marked - 'A')]?.let { shaded(it, right = true) }
+                // An item that takes more than one right answer shows the other right answers in green too.
+                for (letter in accepted) if (letter != marked) at[q to (letter - 'A')]?.let { answer(it) }
                 continue
             }
-            // Wrong, blank or more than one shaded: a cross on what they shaded, the right answer ticked, and its letter at the end of the row.
+            // Wrong, blank or more than one shaded: a cross on what they shaded and every accepted answer ticked in green (no letter is written; the colour says it).
             for (letter in accepted) at[q to (letter - 'A')]?.let { answer(it) }
             if (marked in 'A'..'Z') at[q to (marked - 'A')]?.let { shaded(it, right = false) }
             else page.labels.firstOrNull { it.question == q }?.let { flagRow(p, it, if (marked == ScanResult.PARTIAL) AMBER else RED) }
-            correctAtEnd(p, layout, page, q, at, accepted)
         }
         // Read, but only lightly or partly shaded: an amber box round the item number says "look at this one".
         for (item in doubtful) {
@@ -58,17 +59,6 @@ object ResultMarks {
             flagRow(p, label, AMBER)
         }
         if (page.pageIndex == 0) writeScore(p, key, answers)
-    }
-
-    /** The right letter after the last bubble of a wrong item, where the gap before the next column has room for it. */
-    private fun correctAtEnd(p: Painter, layout: SheetLayout, page: PageLayout, q: Int, at: Map<Pair<Int, Int>, BubblePos>, accepted: String) {
-        val last = at[q to (layout.spec.choices - 1)] ?: return
-        val start = last.cx + ringRadius(layout) + 0.9f
-        val nextLabel = page.labels.filter { kotlin.math.abs(it.cy - last.cy) < 0.5f && it.right - it.boxWidth > last.cx }.minByOrNull { it.right }
-        val limit = nextLabel?.let { it.right - it.boxWidth + 1.2f } ?: (SheetLayout.PAGE_WIDTH - 14f)
-        val text = accepted.toList().joinToString("/")
-        if (accepted.isEmpty() || limit - start - 0.4f < 2.4f * text.length) return
-        p.text(text, start, last.cy + 1.15f, 3.3f, bold = true, align = TextAlign.LEFT, color = GREEN)
     }
 
     private fun tick(p: Painter, cx: Float, cy: Float, size: Float, color: Int) {

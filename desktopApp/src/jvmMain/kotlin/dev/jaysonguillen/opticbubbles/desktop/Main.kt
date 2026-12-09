@@ -48,13 +48,20 @@ import dev.jaysonguillen.opticbubbles.network.SessionManager
 import dev.jaysonguillen.opticbubbles.network.SessionState
 import dev.jaysonguillen.opticbubbles.network.defaultHttpEngine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 
 fun main() = application {
+    val windowState = rememberWindowState(size = DpSize(1100.dp, 780.dp))
+    val session = remember {
+        SessionManager(defaultHttpEngine(), SecureSessionStore(FileSecretStorage(FileSecretStorage.defaultFile())), DeviceInfo("desktop", System.getProperty("os.name") ?: "Desktop", "1.0"))
+    }
+    val closing = rememberCoroutineScope()
     Window(
-        onCloseRequest = ::exitApplication,
+        // Say goodbye to the server first (for at most two seconds), so an admin sees this person go offline at once.
+        onCloseRequest = { closing.launch { withTimeoutOrNull(2_000) { session.goAway() }; exitApplication() } },
         title = "OpticBubbles",
-        state = rememberWindowState(size = DpSize(1100.dp, 780.dp)),
+        state = windowState,
     ) {
         val database = remember { DesktopLocalDatabase() }
         val scope = rememberCoroutineScope()
@@ -92,9 +99,6 @@ fun main() = application {
             DesktopDataTransfer(database, DesktopFiles, onRestoreFile = { swapIn(it, deleteWhenDone = false) }, onUndoRestore = ::undoRestore)
         }
 
-        val session = remember {
-            SessionManager(defaultHttpEngine(), SecureSessionStore(FileSecretStorage(FileSecretStorage.defaultFile())), DeviceInfo("desktop", System.getProperty("os.name") ?: "Desktop", "1.0"))
-        }
         LaunchedEffect(Unit) { session.restore() }
         // Each account has its own database on this computer, opened as soon as someone signs in (before anything is shown from it).
         val sessionState by session.state.collectAsState()
@@ -124,7 +128,8 @@ fun main() = application {
                         session = session,
                     ),
                 ) {
-                    App(startMessage = notice)
+                    // A minimized window isn't looked at, so screens that keep asking the server for fresh information pause.
+                    App(startMessage = notice, active = !windowState.isMinimized)
                 }
                 }
             }

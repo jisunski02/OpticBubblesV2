@@ -24,6 +24,8 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -33,6 +35,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import dev.jaysonguillen.opticbubbles.data.Dates
+import dev.jaysonguillen.opticbubbles.ui.theme.status
 import dev.jaysonguillen.opticbubbles.network.Capability
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -56,7 +60,6 @@ fun SchoolHubScreen(role: String, areas: List<SchoolArea>, schoolName: String, o
                     SchoolArea.Releases -> "Release results" to "Choose which classes can see the results of an exam on their web page."
                     SchoolArea.Calendar -> "School year and terms" to "Set up the school year and its terms, and which one is current."
                     SchoolArea.Audit -> "Activity log" to "Who did what and when, and a check that nothing was changed afterwards."
-                    SchoolArea.Keys -> "Answer keys to approve" to "Look over the keys faculty have made, then approve them for scoring or send them back."
                     SchoolArea.StudentLinks -> "Student links" to "Give a student their personal link, PIN and QR code to see their released results on a web page."
                     SchoolArea.Permissions -> "What each role may do" to "Switch what faculty, admins and students are allowed to do, and what needs an admin's approval."
                 }
@@ -71,29 +74,40 @@ fun SchoolHubScreen(role: String, areas: List<SchoolArea>, schoolName: String, o
     }
 }
 
-private class Loaded(val users: List<SchoolUser>, val invitations: List<PendingInvitation>)
+/** How often who is online is asked for again while the People screen is on screen. */
+const val PEOPLE_REFRESH_MILLIS = 15_000L
 
 /** The people of the school and the invitations waiting. A superadmin can also switch accounts off and on and sign them out. */
 @Composable
-fun PeopleScreen(api: SchoolApi, myRole: String, onBack: () -> Unit) {
-    var reload by remember { mutableStateOf(0) }
+fun PeopleScreen(api: SchoolApi, myRole: String, myId: String, onBack: () -> Unit, refreshMillis: Long = PEOPLE_REFRESH_MILLIS) {
+    // The people are asked for again every so often; the invitations are asked for once, and again only after one is sent or cancelled.
+    var usersTick by remember { mutableStateOf(0) }
+    var invitationsTick by remember { mutableStateOf(0) }
     var problem by remember { mutableStateOf<String?>(null) }
     var inviting by remember { mutableStateOf(false) }
     var disabling by remember { mutableStateOf<SchoolUser?>(null) }
     val scope = rememberCoroutineScope()
-    val loaded by produceState<Loaded?>(null, reload) {
-        value = try {
-            Loaded(api.users(), api.invitations())
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (failure: Exception) {
-            problem = schoolProblem(failure)
-            null
+    // Who is online changes by the minute, so the list asks again now and then, but only while the app is on screen: nothing is asked while the window is
+    // minimized or the app is in the background, and it refreshes at once when the person comes back.
+    val appActive = LocalAppActive.current
+    var wasAway by remember { mutableStateOf(false) }
+    LaunchedEffect(appActive) {
+        if (!appActive) {
+            wasAway = true
+        } else {
+            if (wasAway) { wasAway = false; usersTick++ }
+            while (true) { delay(refreshMillis); usersTick++ }
         }
+    }
+    val users by produceState<List<SchoolUser>?>(null, usersTick) {
+        try { value = api.users() } catch (cancelled: CancellationException) { throw cancelled } catch (failure: Exception) { problem = schoolProblem(failure) }
+    }
+    val invitations by produceState<List<PendingInvitation>?>(null, invitationsTick) {
+        try { value = api.invitations() } catch (cancelled: CancellationException) { throw cancelled } catch (failure: Exception) { problem = schoolProblem(failure) }
     }
     fun act(action: suspend () -> Unit) {
         scope.launch {
-            try { action(); problem = null; reload++ } catch (cancelled: CancellationException) { throw cancelled } catch (failure: Exception) { problem = schoolProblem(failure) }
+            try { action(); problem = null; usersTick++; invitationsTick++ } catch (cancelled: CancellationException) { throw cancelled } catch (failure: Exception) { problem = schoolProblem(failure) }
         }
     }
 
@@ -104,12 +118,13 @@ fun PeopleScreen(api: SchoolApi, myRole: String, onBack: () -> Unit) {
         Column(Modifier.fillMaxSize().padding(top = padding.calculateTopPadding()).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             Button(onClick = { inviting = true }, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("Invite someone") }
-            val data = loaded
-            if (data == null && problem == null) Text("Loading…")
-            if (data != null) {
-                if (data.invitations.isNotEmpty()) {
+            val everyone = users
+            val invited = invitations.orEmpty()
+            if (everyone == null && problem == null) Text("Loading…")
+            if (everyone != null) {
+                if (invited.isNotEmpty()) {
                     Text("Invitations waiting", style = MaterialTheme.typography.titleSmall)
-                    for (invitation in data.invitations) AppCard {
+                    for (invitation in invited) AppCard {
                         Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text(invitation.email, style = MaterialTheme.typography.bodyLarge)
@@ -119,12 +134,22 @@ fun PeopleScreen(api: SchoolApi, myRole: String, onBack: () -> Unit) {
                         }
                     }
                 }
+                // You are obviously part of your school, so you are not listed.
+                val others = everyone.filter { it.id != myId }
                 Text("People", style = MaterialTheme.typography.titleSmall)
-                for (person in data.users) AppCard {
+                if (others.isEmpty()) Text("Nobody else is in your school yet.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                for (person in others) AppCard {
                     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(person.name, style = MaterialTheme.typography.bodyLarge)
                         Text("${person.email} · ${roleLabel(person.role)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(statusLine(person), style = MaterialTheme.typography.labelMedium, color = if (person.status == "active") MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error)
+                        Text(
+                            statusLine(person), style = MaterialTheme.typography.labelMedium,
+                            color = when {
+                                person.status != "active" -> MaterialTheme.colorScheme.error
+                                person.online -> MaterialTheme.status.good
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                        )
                         if (canManageAccounts(myRole) && person.role != "superadmin") Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (person.status == "active") {
                                 OutlinedButton(onClick = { disabling = person }) { Text("Switch off") }
@@ -151,10 +176,29 @@ fun PeopleScreen(api: SchoolApi, myRole: String, onBack: () -> Unit) {
     }
 }
 
-fun statusLine(person: SchoolUser): String = when (person.status) {
-    "active" -> if (person.lastLoginAt == null) "Active · hasn't signed in yet" else "Active · last signed in ${person.lastLoginAt.take(10)}"
-    "disabled" -> "Switched off"
-    else -> person.status.replaceFirstChar { it.uppercase() }
+/**
+ * One line about a person's account and whether they are using the app right now: "Online now", or "Offline" with when they were last seen. Offline covers
+ * both pressing Sign out (shown at once) and an app that was just closed (shown after a few minutes); a session left open somewhere doesn't make anyone look
+ * online. The time is on a 12-hour clock with AM or PM, in the time zone of this device (the server keeps UTC; [offsetMillis] is that zone's
+ * offset from UTC, passed in only by tests).
+ */
+fun statusLine(person: SchoolUser, offsetMillis: Long? = null): String {
+    val seen = (person.lastActiveAt ?: person.lastLoginAt)?.let { signedInAt(it, offsetMillis) }
+    return when (person.status) {
+        "active" -> when {
+            person.online -> "Online now"
+            seen != null -> "Offline · last seen $seen"
+            else -> "Hasn't signed in yet"
+        }
+        "disabled" -> "Switched off"
+        else -> person.status.replaceFirstChar { it.uppercase() }
+    }
+}
+
+/** "Dec 9, 2026 5:23 PM" from the server's "2026-12-09T09:23:45Z"; if that can't be read, just the date part as given. */
+internal fun signedInAt(serverTime: String, offsetMillis: Long? = null): String {
+    val moment = runCatching { kotlin.time.Instant.parse(serverTime).toEpochMilliseconds() }.getOrNull() ?: return serverTime.take(10)
+    return if (offsetMillis == null) Dates.shortWithTime(moment) else Dates.shortWithTime(moment, offsetMillis)
 }
 
 @Composable
@@ -222,16 +266,12 @@ fun PermissionsScreen(api: SchoolApi, onBack: () -> Unit) {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(roleLabel(role), style = MaterialTheme.typography.titleMedium)
                     for (id in CAPABILITY_IDS) {
+                        // Only faculty make answer keys (admins and the superadmin look at them), so the switch is only theirs.
+                        if (id == Capabilities.MANAGE_KEYS && role != "faculty") continue
                         val current = data[role]?.get(id) ?: Capability(false)
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text(capabilityLabel(id), style = MaterialTheme.typography.bodyMedium)
-                                if (current.allowed && id == Capabilities.MANAGE_KEYS) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Switch(current.requiresApproval, { value -> change(scope, api, role, id, true, value, { problem = it }) { reload++ } })
-                                        Text("  needs an admin's approval", style = MaterialTheme.typography.bodySmall)
-                                    }
-                                }
                             }
                             Switch(current.allowed, { value -> change(scope, api, role, id, value, current.requiresApproval, { problem = it }) { reload++ } })
                         }
@@ -256,73 +296,6 @@ private fun change(scope: kotlinx.coroutines.CoroutineScope, api: SchoolApi, rol
     }
 }
 
-
-/** Answer keys faculty have submitted. A key can be looked over, approved for scoring, or sent back to its maker with a reason. */
-@Composable
-fun KeyApprovalsScreen(api: SchoolApi, onBack: () -> Unit) {
-    var reload by remember { mutableStateOf(0) }
-    var problem by remember { mutableStateOf<String?>(null) }
-    var looking by remember { mutableStateOf<String?>(null) }
-    var lookedAt by remember { mutableStateOf<KeyAnswers?>(null) }
-    var sendingBack by remember { mutableStateOf<KeyToApprove?>(null) }
-    val scope = rememberCoroutineScope()
-    val waiting by produceState<List<KeyToApprove>?>(null, reload) {
-        value = try { api.keysWaitingForApproval() } catch (cancelled: CancellationException) { throw cancelled } catch (failure: Exception) { problem = schoolProblem(failure); null }
-    }
-    fun act(action: suspend () -> Unit) {
-        scope.launch { try { action(); problem = null; reload++ } catch (cancelled: CancellationException) { throw cancelled } catch (failure: Exception) { problem = schoolProblem(failure) } }
-    }
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = { OpticTopBar("Answer keys to approve", subtitle = "Submitted by faculty", onBack = onBack) },
-    ) { padding ->
-        Column(Modifier.fillMaxSize().padding(top = padding.calculateTopPadding()).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            val keys = waiting
-            if (keys == null && problem == null) Text("Loading…")
-            if (keys != null && keys.isEmpty()) Text("Nothing is waiting for you.", style = MaterialTheme.typography.bodyLarge)
-            for (key in keys.orEmpty()) AppCard {
-                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(key.name, style = MaterialTheme.typography.titleMedium)
-                    Text(keySummary(key), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (looking == key.id) {
-                        val shown = lookedAt
-                        if (shown == null) Text("Loading the answers…") else SelectionContainer {
-                            Column { for (row in answerRows(shown.answers)) Text(row, style = MaterialTheme.typography.bodyMedium) }
-                        }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = {
-                            if (looking == key.id) { looking = null; lookedAt = null } else {
-                                looking = key.id; lookedAt = null
-                                scope.launch { try { lookedAt = api.keyAnswers(key.id) } catch (cancelled: CancellationException) { throw cancelled } catch (failure: Exception) { problem = schoolProblem(failure) } }
-                            }
-                        }) { Text(if (looking == key.id) "Hide answers" else "Look at answers") }
-                        Button(onClick = { act { api.approveKey(key.id) } }) { Text("Approve") }
-                        TextButton(onClick = { sendingBack = key }) { Text("Send back") }
-                    }
-                }
-            }
-        }
-    }
-    sendingBack?.let { key ->
-        var reason by remember(key.id) { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { sendingBack = null },
-            title = { Text("Send back \"${key.name}\"?") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("It returns to its maker as a draft so they can fix it. Tell them why.", style = MaterialTheme.typography.bodyMedium)
-                    OutlinedTextField(reason, { reason = it }, label = { Text("Reason") }, modifier = Modifier.fillMaxWidth())
-                }
-            },
-            confirmButton = { Button(onClick = { sendingBack = null; act { api.sendKeyBack(key.id, reason) } }, enabled = reason.isNotBlank()) { Text("Send back") } },
-            dismissButton = { TextButton(onClick = { sendingBack = null }) { Text("Cancel") } },
-        )
-    }
-}
-
-fun keySummary(key: KeyToApprove): String = "${key.subject.name} · ${key.questions} items, ${key.choices} choices" + (key.createdBy?.let { " · by $it" } ?: "")
 
 /** Find a student and give them a personal link, PIN and QR code for the web page that shows their released results. */
 @Composable

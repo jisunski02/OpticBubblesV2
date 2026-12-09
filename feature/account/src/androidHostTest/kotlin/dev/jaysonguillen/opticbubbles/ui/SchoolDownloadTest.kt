@@ -40,6 +40,7 @@ class SchoolDownloadTest {
         answers["/v1/classes/C1/students"] = """{"students":$roster}"""
         answers["/v1/subjects/SUB1/keys"] = """{"keys":$keys}"""
         answers["/v1/keys/K1"] = key
+        answers["/v1/classes/C1/scans?limit=100&offset=0"] = """{"scans":[]}"""
     }
 
     private val login = """{"access_token":"a","refresh_token":"r","user":{"id":"U","name":"Mia","email":"m@s.test","role":"faculty"},"school":{"id":"S","name":"School"},"policy":{"version":1,"status":"active","capabilities":{},"valid_until":"2999-01-01T00:00:00Z"}}"""
@@ -81,6 +82,49 @@ class SchoolDownloadTest {
         assertEquals(2, key.maxCorrect)
         assertEquals(70, key.passingMark)
         assertTrue(key.accepts(0, 'B'), "the extra accepted letter came across")
+    }
+
+    @Test
+    fun scoresAlreadyMadeComeDownOnceAreScoredHereAndAreNeverSentBackUp() = runTest {
+        reset()
+        // Two sheets on the school's server: Ana's (items 1 and 2 wrong) and one nobody has been named for yet.
+        answers["/v1/classes/C1/scans?limit=100&offset=0"] = """{"scans":[{"id":"SC1","key":{"id":"K1","name":"Quiz 1"},"student":{"id":"ST1","name":"Ana Cruz"}},{"id":"SC2","key":{"id":"K1","name":"Quiz 1"},"student":null}]}"""
+        answers["/v1/classes/C1/scans?limit=100&offset=2"] = """{"scans":[]}"""
+        answers["/v1/scans/SC1"] = """{"id":"SC1","key":{"id":"K1","name":"Quiz 1"},"student":{"id":"ST1","name":"Ana Cruz"},"answers":"CDCDABCDABCDABCDABCD","scan_no":3,"scanned_at":"2026-10-09T09:00:00Z"}"""
+        answers["/v1/scans/SC2"] = """{"id":"SC2","key":{"id":"K1","name":"Quiz 1"},"student":null,"answers":"ABCDABCDABCDABCDABCD","scan_no":null,"scanned_at":"2026-10-09T09:05:00Z"}"""
+        val session = signedIn()
+        val summary = SchoolDownload(session, repository).run()
+
+        assertEquals(2, summary.scans.added)
+        assertEquals("Added 1 subject, 1 class, 2 students, 1 answer key, 2 scores.", summary.describe())
+        val classId = repository.classes(repository.subjects().first().single().id).first().single().id
+        val results = repository.results(classId).first()
+        assertEquals(2, results.size)
+        val ana = results.single { it.studentName == "Ana Cruz" }
+        assertEquals(18, ana.score, "scored here from the answers and the key")
+        assertEquals(20, results.single { it.studentName != "Ana Cruz" }.score)
+        assertEquals(0, repository.uploadCounts().first().waiting, "a score that came from the school is not sent back")
+
+        asked.clear()
+        assertEquals(0, SchoolDownload(session, repository).run().scans.added, "the same sheets are not saved twice")
+        assertEquals(2, repository.results(classId).first().size)
+        assertTrue(asked.none { it.startsWith("/v1/scans/") }, "and their details are not fetched again: $asked")
+    }
+
+    @Test
+    fun aDownloadedScoreCountsEitherRightAnswerOfAnItemThatTakesMoreThanOne() = runTest {
+        reset()
+        // Item 1 takes A or B. One sheet shades B there (right), another shades D (wrong); every other item is right on both.
+        answers["/v1/classes/C1/scans?limit=100&offset=0"] = """{"scans":[{"id":"SC1","key":{"id":"K1","name":"Quiz 1"},"student":{"id":"ST1","name":"Ana Cruz"}},{"id":"SC2","key":{"id":"K1","name":"Quiz 1"},"student":{"id":"ST2","name":"Ben Reyes"}}]}"""
+        answers["/v1/classes/C1/scans?limit=100&offset=2"] = """{"scans":[]}"""
+        answers["/v1/scans/SC1"] = """{"id":"SC1","key":{"id":"K1","name":"Quiz 1"},"student":{"id":"ST1","name":"Ana Cruz"},"answers":"BBCDABCDABCDABCDABCD","scan_no":1,"scanned_at":"2026-10-09T09:00:00Z"}"""
+        answers["/v1/scans/SC2"] = """{"id":"SC2","key":{"id":"K1","name":"Quiz 1"},"student":{"id":"ST2","name":"Ben Reyes"},"answers":"DBCDABCDABCDABCDABCD","scan_no":2,"scanned_at":"2026-10-09T09:05:00Z"}"""
+        SchoolDownload(signedIn(), repository).run()
+
+        val classId = repository.classes(repository.subjects().first().single().id).first().single().id
+        val results = repository.results(classId).first()
+        assertEquals(20, results.single { it.studentName == "Ana Cruz" }.score, "B is also a right answer for item 1")
+        assertEquals(19, results.single { it.studentName == "Ben Reyes" }.score, "D is wrong for item 1")
     }
 
     @Test

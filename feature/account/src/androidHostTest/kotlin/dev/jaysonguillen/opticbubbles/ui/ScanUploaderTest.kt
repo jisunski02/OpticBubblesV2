@@ -57,6 +57,7 @@ class ScanUploaderTest {
                     "/v1/school-years" -> years
                     "/v1/classes?school_year=Y1" -> classes
                     "/v1/classes/C1/students" -> roster
+                    "/v1/classes/C1/scans?limit=100&offset=0" -> """{"scans":[]}"""
                     "/v1/subjects/SUB1/keys" -> keyList
                     "/v1/keys/K1" -> key
                     else -> null

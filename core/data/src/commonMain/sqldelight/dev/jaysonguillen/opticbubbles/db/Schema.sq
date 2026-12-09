@@ -116,6 +116,12 @@ CREATE TABLE remoteKey (
     keyId INTEGER NOT NULL UNIQUE REFERENCES answerKey(id) ON DELETE CASCADE
 );
 
+-- Scores that came down from the school's server (see 16.sqm).
+CREATE TABLE remoteScan (
+    remoteId TEXT NOT NULL PRIMARY KEY,
+    resultId INTEGER NOT NULL UNIQUE REFERENCES scanResult(id) ON DELETE CASCADE
+);
+
 -- Scans waiting to go to the school's server (see 13.sqm).
 CREATE TABLE scanUpload (
     resultId INTEGER NOT NULL PRIMARY KEY REFERENCES scanResult(id) ON DELETE CASCADE,
@@ -353,6 +359,12 @@ SELECT studentId FROM remoteStudent WHERE remoteId = ? AND classId = ?;
 insertRemoteStudent:
 INSERT INTO remoteStudent(remoteId, classId, studentId) VALUES (?, ?, ?);
 
+selectKnownScanIds:
+SELECT remoteId FROM remoteScan UNION SELECT serverId FROM scanUpload WHERE serverId IS NOT NULL;
+
+insertRemoteScan:
+INSERT OR IGNORE INTO remoteScan(remoteId, resultId) VALUES (?, ?);
+
 selectKeyByRemote:
 SELECT keyId FROM remoteKey WHERE remoteId = ?;
 
@@ -404,3 +416,9 @@ SELECT remoteId FROM remoteSubject WHERE subjectId = ?;
 
 selectIsSchoolKey:
 SELECT COUNT(*) FROM remoteKey WHERE keyId = ?;
+
+selectRemoteOfKey:
+SELECT remoteId FROM remoteKey WHERE keyId = ?;
+
+selectLocalOfRemoteKey:
+SELECT keyId FROM remoteKey WHERE remoteId = ?;

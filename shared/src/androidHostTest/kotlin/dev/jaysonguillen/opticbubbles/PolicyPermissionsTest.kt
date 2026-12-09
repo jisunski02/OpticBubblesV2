@@ -41,6 +41,15 @@ class PolicyPermissionsTest {
     }
 
     @Test
+    fun adminsAndTheSuperadminAreNeverOfferedMakingAnswerKeysBecauseTheFacultyOwnThem() {
+        val everything = policy.copy(capabilities = policy.capabilities + (Capabilities.MANAGE_KEYS to Capability(true)))
+        assertTrue(policyPermissions(Access.Allowed(everything), "faculty").allows(Capabilities.MANAGE_KEYS))
+        assertFalse(policyPermissions(Access.Allowed(everything), "admin").allows(Capabilities.MANAGE_KEYS))
+        assertFalse(policyPermissions(Access.Allowed(everything), "superadmin").allows(Capabilities.MANAGE_KEYS))
+        assertTrue(policyPermissions(Access.Allowed(everything), "admin").allows(Capabilities.MANAGE_STUDENTS), "everything else follows the policy")
+    }
+
+    @Test
     fun aBlockedAccountMayDoNothing() {
         val permissions = policyPermissions(Access.Blocked(BlockReason.Disabled))
         assertFalse(permissions.allows(Capabilities.MANAGE_STUDENTS))

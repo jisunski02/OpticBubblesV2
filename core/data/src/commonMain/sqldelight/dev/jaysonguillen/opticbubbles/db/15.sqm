@@ -1,0 +1,2 @@
+-- v15 -> v16: nobody approves answer keys any more (the faculty who own a key change it themselves), so the "for approval" list goes.
+DROP TABLE keyForApproval;

@@ -57,6 +57,9 @@ fun MainViewController() = ComposeUIViewController {
         SessionManager(defaultHttpEngine(), SecureSessionStore(KeychainSecretStorage()), DeviceInfo("ios", platform.UIKit.UIDevice.currentDevice.model, "1.0"))
     }
     LaunchedEffect(Unit) { session.restore() }
+    // Visible means the app is started (on screen) rather than in the background.
+    val lifecycleState by androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
+    val appVisible = lifecycleState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
     // Each account has its own database on this phone, opened as soon as someone signs in (before anything is shown from it).
     val sessionState by session.state.collectAsState()
     val accountKey = (sessionState as? SessionState.SignedIn)?.account?.databaseKey()
@@ -73,7 +76,7 @@ fun MainViewController() = ComposeUIViewController {
                 session = session,
             ),
         ) {
-            App(startMessage = notice)
+            App(startMessage = notice, active = appVisible)
         }
     }
 }

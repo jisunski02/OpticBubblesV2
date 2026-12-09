@@ -111,8 +111,8 @@ suspend fun SchoolApi.addStudent(classId: String, name: String, studentNo: Strin
 }
 
 /** The answer keys of a subject that are ready to score with (approved or locked). */
-suspend fun SchoolApi.readyKeys(subjectId: String): List<KeyToApprove> =
-    listOf("approved", "locked").flatMap { status -> session.get("/v1/subjects/$subjectId/keys?status=$status", KeysToApproveReply.serializer()).keys }.sortedBy { it.name }
+suspend fun SchoolApi.readyKeys(subjectId: String): List<ReadyKey> =
+    listOf("approved", "locked").flatMap { status -> session.get("/v1/subjects/$subjectId/keys?status=$status", ReadyKeysReply.serializer()).keys }.sortedBy { it.name }
 
 /** The ids of the classes this key's results are released to. */
 suspend fun SchoolApi.releasedClasses(keyId: String): Set<String> =
@@ -133,6 +133,11 @@ suspend fun SchoolApi.approveCorrection(correctionId: String) {
 suspend fun SchoolApi.turnDownCorrection(correctionId: String, reason: String) {
     session.post("/v1/corrections/$correctionId/reject", json.encodeToString(TurnDownBody.serializer(), TurnDownBody(reason.trim())), JsonElement.serializer())
 }
+
+/** One line per changed item for an admin to read: "Item 3: B to C". Blank, two-marked and unset answers are named. */
+fun itemLines(items: List<ChangedItem>): List<String> = items.map { "Item ${it.item}: ${keyLetters(it.from)} to ${keyLetters(it.to)}" }
+
+private fun keyLetters(letters: String) = if (letters == "_") "not set" else letters.replace("/", " or ")
 
 suspend fun SchoolApi.audit(before: Long?, actionPrefix: String?): AuditPage {
     val query = buildList {
@@ -161,10 +166,10 @@ fun reasonLabel(code: String) = when (code) {
 /** The areas of the school screens a person gets: by role, and for faculty also by what their school switched on. */
 fun areasFor(role: String, allows: (String) -> Boolean): List<SchoolArea> = when (role) {
     "superadmin" -> listOf(
-        SchoolArea.People, SchoolArea.Teaching, SchoolArea.Keys, SchoolArea.Corrections, SchoolArea.Releases, SchoolArea.StudentLinks,
+        SchoolArea.People, SchoolArea.Teaching, SchoolArea.Corrections, SchoolArea.Releases, SchoolArea.StudentLinks,
         SchoolArea.Calendar, SchoolArea.Permissions, SchoolArea.Audit,
     )
-    "admin" -> listOf(SchoolArea.People, SchoolArea.Teaching, SchoolArea.Keys, SchoolArea.Corrections, SchoolArea.Releases, SchoolArea.StudentLinks)
+    "admin" -> listOf(SchoolArea.People, SchoolArea.Teaching, SchoolArea.Corrections, SchoolArea.Releases, SchoolArea.StudentLinks)
     "faculty" -> buildList {
         add(SchoolArea.StudentLinks)
         if (allows(Capabilities.RELEASE_RESULTS)) add(SchoolArea.Releases)

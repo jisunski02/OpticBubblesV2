@@ -28,6 +28,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,7 +44,9 @@ import dev.jaysonguillen.opticbubbles.data.Repository
  * [onStart] gets a null student for the whole-class batch.
  */
 @Composable
-fun ScanSetupScreen(repo: Repository, subjectId: Long, classId: Long, onStart: (studentId: Long?, keyId: Long) -> Unit, onBack: () -> Unit) {
+fun ScanSetupScreen(
+    repo: Repository, subjectId: Long, classId: Long, onStart: (studentId: Long?, keyId: Long) -> Unit, onBack: () -> Unit,
+) {
     val students by remember(classId) { repo.students(classId) }.collectAsState(emptyList())
     val keys by remember(subjectId) { repo.keys(subjectId) }.collectAsState(emptyList())
     var keyId by remember { mutableStateOf<Long?>(null) }

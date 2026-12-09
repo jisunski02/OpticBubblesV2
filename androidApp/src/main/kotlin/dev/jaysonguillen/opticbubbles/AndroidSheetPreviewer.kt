@@ -18,10 +18,10 @@ import java.io.File
 class AndroidSheetPreviewer(private val context: Context) : SheetPreviewer {
 
     @Synchronized
-    override fun render(spec: SheetSpec, header: SheetHeader): List<ImageBitmap> {
+    override fun render(spec: SheetSpec, header: SheetHeader, shaded: Map<Int, Set<Int>>): List<ImageBitmap> {
         val file = File(context.cacheDir, "preview.pdf")
         try {
-            file.outputStream().use { AnswerSheetPdf.write(SheetLayout.build(spec), it, header) }
+            file.outputStream().use { AnswerSheetPdf.write(SheetLayout.build(spec), it, header, shaded) }
             return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
                 PdfRenderer(fd).use { renderer ->
                     List(renderer.pageCount) { i ->

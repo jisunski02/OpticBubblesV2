@@ -79,7 +79,7 @@ fun RowMenu(
         IconButton(onClick = { open = true }) { Icon(Icons.Rounded.MoreVert, contentDescription = "More", tint = if (tint.isSpecified) tint else LocalContentColor.current) }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }, shape = MaterialTheme.shapes.medium) {
             if (onPreview != null) {
-                DropdownMenuItem(text = { Text("Preview sheet") }, leadingIcon = { Icon(Icons.Rounded.Visibility, null) }, onClick = { open = false; onPreview() })
+                DropdownMenuItem(text = { Text("Preview answer key") }, leadingIcon = { Icon(Icons.Rounded.Visibility, null) }, onClick = { open = false; onPreview() })
             }
             if (onRename != null && editable) {
                 DropdownMenuItem(text = { Text("Rename") }, leadingIcon = { Icon(Icons.Rounded.Edit, null) }, onClick = { open = false; onRename() })

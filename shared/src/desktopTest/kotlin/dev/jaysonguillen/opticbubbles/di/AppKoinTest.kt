@@ -32,7 +32,7 @@ class AppKoinTest {
             val session = SessionManager(MockEngine { respond("", HttpStatusCode.NotFound) }, InMemorySessionStore(), DeviceInfo("desktop", "Test", "1"))
             runComposeUiTest {
                 setContent {
-                    AppKoin(platformModule({ database.repository }, exporter, { _, _ -> emptyList() }, { }, { _, _, _, _ -> null }, NoDataTransfer, session)) {
+                    AppKoin(platformModule({ database.repository }, exporter, { _, _, _ -> emptyList() }, { }, { _, _, _, _ -> null }, NoDataTransfer, session)) {
                         assertSame(database.repository, appInject<Repository>(), "round $round: the repository")
                         assertSame(exporter, appInject<SheetExporter>(), "round $round: the exporter")
                         assertSame(session, appInject<SessionManager>(), "round $round: the sign-in")

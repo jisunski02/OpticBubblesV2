@@ -25,7 +25,7 @@ val IosSheetExporter = SheetExporter { spec, fileName, header ->
 }
 
 /** The sheet as it will print, one picture per page. */
-val IosSheetPreviewer = SheetPreviewer { spec, header -> IosSheetRendering.previews(SheetLayout.build(spec), header) }
+val IosSheetPreviewer = SheetPreviewer { spec, header, shaded -> IosSheetRendering.previews(SheetLayout.build(spec), header, shaded = shaded) }
 
 /** The green and red marks on a scanned sheet. */
 val IosResultAnnotator = ResultAnnotator { key, answers, pages, doubtful -> IosResultImage.render(SheetLayout.build(key.spec), pages, key, answers, doubtful) }

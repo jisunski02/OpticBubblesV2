@@ -12,6 +12,18 @@ object Dates {
         return "${months[m - 1]} $d, $y"
     }
 
+    /** "Oct 24, 2026 3:50 PM": the date and the time on a 12-hour clock, with AM or PM. Midnight is 12:00 AM and noon is 12:00 PM. */
+    fun shortWithTime(epochMillis: Long, offsetMillis: Long = localOffsetMillis(epochMillis)): String {
+        val minutesOfDay = ((epochMillis + offsetMillis).mod(86_400_000L) / 60_000L).toInt()
+        val hour24 = minutesOfDay / 60
+        val hour12 = when {
+            hour24 == 0 -> 12
+            hour24 > 12 -> hour24 - 12
+            else -> hour24
+        }
+        return "${short(epochMillis, offsetMillis)} $hour12:${(minutesOfDay % 60).toString().padStart(2, '0')} ${if (hour24 < 12) "AM" else "PM"}"
+    }
+
     /** "2026-10-24 03:50", the form a spreadsheet sorts and reads correctly. */
     fun iso(epochMillis: Long, offsetMillis: Long = localOffsetMillis(epochMillis)): String {
         val local = epochMillis + offsetMillis

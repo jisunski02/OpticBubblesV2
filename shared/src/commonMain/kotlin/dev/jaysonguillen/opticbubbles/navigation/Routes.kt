@@ -13,7 +13,6 @@ import kotlinx.serialization.Serializable
 @Serializable internal data object SchoolRoute
 @Serializable internal data object PeopleRoute
 @Serializable internal data object PermissionsRoute
-@Serializable internal data object KeyApprovalsRoute
 @Serializable internal data object StudentLinksRoute
 @Serializable internal data object TeachingRoute
 @Serializable internal data object CorrectionsRoute
@@ -43,4 +42,4 @@ import kotlinx.serialization.Serializable
 /** The scan being reviewed is held by `App`, since its page pictures are too big to be part of a route. */
 @Serializable internal data class ReviewRoute(val subjectId: Long, val classId: Long, val studentId: Long, val keyId: Long)
 @Serializable internal data class ResultImageRoute(val resultId: Long, val title: String, val shareName: String, val keyId: Long, val answers: String, val studentName: String?)
-@Serializable internal data class SheetPreviewRoute(val questions: Int, val choices: Int, val fileName: String)
+@Serializable internal data class SheetPreviewRoute(val questions: Int, val choices: Int, val fileName: String, val answers: String = "")

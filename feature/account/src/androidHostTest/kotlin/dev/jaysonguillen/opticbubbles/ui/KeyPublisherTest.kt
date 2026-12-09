@@ -23,8 +23,12 @@ import kotlin.test.assertTrue
 class KeyPublisherTest {
     private val repository = Repository(openDatabase(JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY).also { OpticBubblesDb.Schema.create(it) }), now = { 1000L })
     private val calls = mutableListOf<Pair<String, String>>()
-    private var submitStatus = "pending"
+    private val methods = mutableListOf<String>()
+    private var historyReply = """{"edits":[]}"""
+    private var facultyReply = """{"owner":"Mia","named":[{"id":"P1","name":"Cara"}],"available":[{"id":"P2","name":"Dan"}]}"""
     private var failWith: HttpStatusCode? = null
+    private var editReply = """{"id":"K1","status":"locked"}"""
+    private var canEdit = true
 
     private val login = """{"access_token":"a","refresh_token":"r","user":{"id":"U","name":"Mia","email":"m@s.test","role":"faculty"},"school":{"id":"S","name":"School"},"policy":{"version":1,"status":"active","capabilities":{},"valid_until":"2999-01-01T00:00:00Z"}}"""
 
@@ -34,8 +38,11 @@ class KeyPublisherTest {
                 val path = request.url.encodedPath
                 if (path == "/v1/auth/login") return@MockEngine respond(login, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
                 calls += path to ((request.body as? TextContent)?.text ?: "")
+                methods += request.method.value
+                if (path.endsWith("/history")) return@MockEngine respond(historyReply, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
                 failWith?.let { return@MockEngine respond("""{"error":{"code":"forbidden","message":"You are not allowed to do that."}}""", it, headersOf(HttpHeaders.ContentType, "application/json")) }
-                val reply = if (path.endsWith("/submit")) """{"id":"K1","status":"$submitStatus"}""" else """{"id":"K1","status":"draft"}"""
+                if (path.contains("/faculty")) return@MockEngine respond(facultyReply, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
+                val reply = if (request.method.value == "PATCH") editReply else if (request.method.value == "GET") """{"id":"K1","status":"approved","can_edit":$canEdit}""" else """{"id":"K1","status":"approved"}"""
                 respond(reply, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
             },
             InMemorySessionStore(), DeviceInfo("desktop", "Test", "1"),
@@ -53,21 +60,15 @@ class KeyPublisherTest {
         repository.addKey(subject, name, SheetSpec(20, 4), "ABCDABCDABCDABCDABCD", passingMark = passingMark)
 
     @Test
-    fun aCompleteKeyIsSentThenSubmittedAndBecomesTheSchools() = runTest {
+    fun aCompleteKeyIsSentOnceAndBecomesTheSchoolsWithNothingToSubmitOrApprove() = runTest {
         val key = completeKey(schoolSubject())
         val message = KeyPublisher(session(), repository).publish(key)
 
-        assertEquals(listOf("/v1/subjects/SUB1/keys", "/v1/keys/K1/submit"), calls.map { it.first })
+        assertEquals(listOf("/v1/subjects/SUB1/keys"), calls.map { it.first }, "nobody approves a key, so there is no second step")
         assertTrue(calls[0].second.contains("\"answers\":\"ABCDABCDABCDABCDABCD\""))
         assertFalse(calls[0].second.contains("passing_mark"), "no mark is sent when none was chosen")
-        assertEquals("Sent to your school. It can be used for scanning once an admin approves it.", message)
+        assertEquals("Sent to your school. It is ready to scan with.", message)
         assertTrue(repository.isSchoolKey(key))
-    }
-
-    @Test
-    fun aKeyThatNeedsNoApprovalIsSaidToBeApproved() = runTest {
-        submitStatus = "approved"
-        assertEquals("Sent to your school and approved.", KeyPublisher(session(), repository).publish(completeKey(schoolSubject())))
     }
 
     @Test
@@ -126,5 +127,95 @@ class KeyPublisherTest {
         val own = repository.addSubject("Own")
         assertEquals("SUB1", repository.remoteIdOfSubject(school))
         assertEquals(null, repository.remoteIdOfSubject(own))
+    }
+
+    private suspend fun schoolKey(): Long {
+        val key = completeKey(schoolSubject())
+        KeyPublisher(session(), repository).publish(key)
+        calls.clear()
+        methods.clear()
+        return key
+    }
+
+    @Test
+    fun changingASchoolKeyIsSentAsAPatchWithEverythingAndNoReason() = runTest {
+        val key = schoolKey()
+        val problem = KeyPublisher(session(), repository).edit(key, "Quiz 1", "BBCDABCDABCDABCDABCD", "", 1, null)
+
+        assertEquals(null, problem, "null means the school made the change")
+        assertEquals(listOf("PATCH"), methods)
+        assertEquals("/v1/keys/K1", calls.single().first)
+        val body = calls.single().second
+        assertTrue(body.contains("\"answers\":\"BBCDABCDABCDABCDABCD\""), body)
+        assertFalse(body.contains("reason"), "no reason is asked for or sent: $body")
+        assertTrue(body.contains("\"passing_mark\":null"), "no passing mark of its own is sent as an explicit null, not left out: $body")
+        assertTrue(body.contains("\"also_accept\":[]"), "no extra letters is sent as an empty list: $body")
+    }
+
+    @Test
+    fun extraLettersTravelPerItem() = runTest {
+        val key = schoolKey()
+        KeyPublisher(session(), repository).edit(key, "Quiz 1", "ABCDABCDABCDABCDABCD", "B" + ",".repeat(19), 2, 60)
+        val body = calls.single().second
+        assertTrue(body.contains("\"also_accept\":[\"B\",\"\","), body)
+        assertTrue(body.contains("\"passing_mark\":60") && body.contains("\"max_correct\":2"), body)
+    }
+
+    @Test
+    fun whenTheSchoolRefusesTheChangeItsWordsAreReturned() = runTest {
+        val key = schoolKey()
+        failWith = HttpStatusCode.Forbidden
+        val problem = KeyPublisher(session(), repository).edit(key, "Quiz 1", "BBCDABCDABCDABCDABCD", "", 1, null)
+        assertTrue(!problem.isNullOrBlank(), "the person is told: $problem")
+    }
+
+    @Test
+    fun theSchoolSaysWhetherThisPersonMayChangeTheKeyAndNullMeansItCouldNotBeAsked() = runTest {
+        val key = schoolKey()
+        assertEquals(true, KeyPublisher(session(), repository).canChange(key))
+        canEdit = false
+        assertEquals(false, KeyPublisher(session(), repository).canChange(key))
+        failWith = HttpStatusCode.InternalServerError
+        assertEquals(null, KeyPublisher(session(), repository).canChange(key), "unknown: what is known stands")
+        assertEquals(null, KeyPublisher(session(), repository).canChange(completeKey(repository.addSubject("Own"))), "not a school key")
+    }
+
+    @Test
+    fun adminsReadWhoMayChangeTheKeyAndNameOrRemoveFaculty() = runTest {
+        val key = schoolKey()
+        val publisher = KeyPublisher(session(), repository)
+        val people = publisher.faculty(key)!!
+        assertEquals(listOf("Mia", "Cara", "Dan"), listOf(people.owner) + people.named.map { it.name } + people.available.map { it.name })
+        assertEquals("/v1/keys/K1/faculty", calls.last().first)
+
+        assertTrue(publisher.setFaculty(key, "P2", named = true) != null)
+        assertEquals(listOf("PUT", "/v1/keys/K1/faculty/P2"), listOf(methods.last(), calls.last().first))
+        assertTrue(publisher.setFaculty(key, "P1", named = false) != null)
+        assertTrue(methods.contains("DELETE") && calls.any { it.first == "/v1/keys/K1/faculty/P1" })
+
+        failWith = HttpStatusCode.Forbidden
+        assertEquals(null, publisher.setFaculty(key, "P2", named = true), "refused: nothing is claimed")
+        assertEquals(null, publisher.faculty(completeKey(repository.addSubject("Own"))), "not a school key")
+    }
+
+    @Test
+    fun aKeyThatIsNotTheSchoolsCannotBeEditedThroughTheSchool() = runTest {
+        val own = repository.addSubject("Own")
+        val key = completeKey(own)
+        assertEquals("This key isn't on your school's server.", KeyPublisher(session(), repository).edit(key, "x", "ABCDABCDABCDABCDABCD", "", 1, null))
+        assertEquals(emptyList(), calls)
+    }
+
+    @Test
+    fun theHistoryIsReadAsLinesWithTheItemsAndTheRecalculatedSheets() = runTest {
+        val key = schoolKey()
+        historyReply = """{"edits":[{"at":"2026-12-09T09:23:00Z","by":"admin@school.test","items":[{"item":1,"from":"A","to":"B"},{"item":3,"from":"C","to":"D"}],"sheets_recalculated":2},{"at":"2026-12-08T01:00:00Z","by":"mia@school.test","reason":null,"items":[],"sheets_recalculated":0}]}"""
+        val lines = KeyPublisher(session(), repository).history(key)!!
+
+        assertEquals(2, lines.size)
+        assertTrue(lines[0].contains("admin@school.test") && lines[0].contains("item 1 A to B, item 3 C to D") && lines[0].contains("2 sheet score(s) recalculated"), lines[0])
+        assertTrue(lines[0].contains(" AM") || lines[0].contains(" PM"), "the time is on a 12-hour clock: ${lines[0]}")
+        assertTrue(lines[1].contains("mia@school.test") && lines[1].contains("details changed") && !lines[1].contains("reason"), lines[1])
+        assertEquals(null, KeyPublisher(session(), repository).history(completeKey(repository.addSubject("Own"))), "a key that isn't the school's has none")
     }
 }

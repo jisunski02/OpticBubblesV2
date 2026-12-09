@@ -10,7 +10,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -81,7 +89,7 @@ private fun SignInForm(session: SessionManager, notice: String?) {
             OutlinedTextField(server, { server = it }, Modifier.fillMaxWidth(), label = { Text("Server address") }, placeholder = { Text("https://school.example") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
             OutlinedTextField(school, { school = it }, Modifier.fillMaxWidth(), label = { Text("School") }, singleLine = true)
             OutlinedTextField(email, { email = it }, Modifier.fillMaxWidth(), label = { Text("Email") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email))
-            OutlinedTextField(password, { password = it }, Modifier.fillMaxWidth(), label = { Text("Password") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
+            PasswordField(password, { password = it }, "Password")
             Button(
                 onClick = {
                     working = true
@@ -271,7 +279,7 @@ private fun InvitationForm(session: SessionManager) {
                 OutlinedTextField(server, { server = it }, Modifier.fillMaxWidth(), label = { Text("Server address") }, placeholder = { Text("https://school.example") }, singleLine = true)
                 OutlinedTextField(code, { code = it }, Modifier.fillMaxWidth(), label = { Text("Invitation code") }, singleLine = true)
                 OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("Your name") }, singleLine = true)
-                OutlinedTextField(password, { password = it }, Modifier.fillMaxWidth(), label = { Text("Choose a password") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
+                PasswordField(password, { password = it }, "Choose a password")
                 Button(
                     onClick = {
                         working = true
@@ -318,4 +326,23 @@ fun SignInScreen(session: SessionManager) {
         SignInForm(session, notice)
         InvitationForm(session)
     }
+}
+
+/** A password box with an eye to show what was typed, or hide it again. Starts hidden. */
+@Composable
+private fun PasswordField(value: String, onChange: (String) -> Unit, label: String) {
+    var shown by remember { mutableStateOf(false) }
+    OutlinedTextField(
+        value, onChange,
+        // Said aloud by a screen reader, and what the tests look at.
+        Modifier.fillMaxWidth().semantics { stateDescription = if (shown) "Password shown" else "Password hidden" },
+        label = { Text(label) }, singleLine = true,
+        visualTransformation = if (shown) VisualTransformation.None else PasswordVisualTransformation(),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+        trailingIcon = {
+            IconButton(onClick = { shown = !shown }) {
+                Icon(if (shown) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, contentDescription = if (shown) "Hide password" else "Show password")
+            }
+        },
+    )
 }

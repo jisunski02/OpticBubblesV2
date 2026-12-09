@@ -1,0 +1,5 @@
+-- v14 -> v15: answer keys that have a change waiting for an admin's approval ("for approval"). The school says which ones; the app keeps the answer here so it
+-- can show the key as for approval and hide it from the scan list. A row exists only while a change is waiting.
+CREATE TABLE keyForApproval (
+    keyId INTEGER NOT NULL PRIMARY KEY REFERENCES answerKey(id) ON DELETE CASCADE
+);

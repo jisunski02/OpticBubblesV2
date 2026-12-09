@@ -21,8 +21,8 @@ class DesktopSheetPipelineTest {
     private val layout = SheetLayout.build(spec)
 
     /** What the teacher shaded: question number (from 1) -> choice index. */
-    private val shaded: Map<Int, Int> = (1..spec.questions).associateWith { (it * 7) % spec.choices }
-    private val shadedLetters = (1..spec.questions).map { 'A' + shaded.getValue(it) }.joinToString("")
+    private val shaded: Map<Int, Set<Int>> = (1..spec.questions).associateWith { setOf((it * 7) % spec.choices) }
+    private val shadedLetters = (1..spec.questions).map { 'A' + shaded.getValue(it).single() }.joinToString("")
 
     private fun printedPicture(): ByteArray {
         val page = AnswerSheetPdf.render(layout, SheetHeader(), widthPx = 1800, shadedAnswers = shaded).single()

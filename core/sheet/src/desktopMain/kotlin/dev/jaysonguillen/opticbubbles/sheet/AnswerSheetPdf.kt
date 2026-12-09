@@ -17,7 +17,7 @@ import java.io.OutputStream
  * Draws a [SheetLayout] to an A4 PDF. 1 mm = 72 / 25.4 pt, so printing at 100% scale keeps the physical geometry
  * the scanner expects. The artwork itself is [SheetDrawing], shared with every other platform.
  *
- * [shadedAnswers] is only for testing the scanner: question number -> choice index to fill in.
+ * [shadedAnswers] is only for testing the scanner: question number -> the choice indexes to fill in.
  */
 object AnswerSheetPdf {
     private const val PT_PER_MM = 72f / 25.4f
@@ -26,7 +26,7 @@ object AnswerSheetPdf {
         layout: SheetLayout,
         out: OutputStream,
         header: SheetHeader = SheetHeader(),
-        shadedAnswers: Map<Int, Int> = emptyMap(),
+        shadedAnswers: Map<Int, Set<Int>> = emptyMap(),
         /** Drawn over each page after the sheet itself, in the same millimetre units; for test sheets. */
         overlay: ((page: PageLayout, painter: Painter) -> Unit)? = null,
     ) {
@@ -47,7 +47,7 @@ object AnswerSheetPdf {
     }
 
     /** The sheet as it prints, one picture per page, [widthPx] pixels wide. Drawn from the real PDF so a preview can't drift from the print. */
-    fun render(layout: SheetLayout, header: SheetHeader, widthPx: Int, shadedAnswers: Map<Int, Int> = emptyMap()): List<BufferedImage> {
+    fun render(layout: SheetLayout, header: SheetHeader, widthPx: Int, shadedAnswers: Map<Int, Set<Int>> = emptyMap()): List<BufferedImage> {
         val bytes = ByteArrayOutputStream().also { write(layout, it, header, shadedAnswers) }.toByteArray()
         return Loader.loadPDF(bytes).use { document ->
             val renderer = PDFRenderer(document)

@@ -31,7 +31,7 @@ import dev.jaysonguillen.opticbubbles.sheet.TextAlign
  */
 private fun DrawScope.drawMarkedSheet(ppm: Float, measurer: TextMeasurer, layout: SheetLayout, header: SheetHeader, key: AnswerKey, answers: String, name: String?, doubtful: List<Int> = emptyList()) {
     val page = layout.pages.first()
-    val shaded = answers.indices.filter { answers[it] in 'A'..'Z' }.associate { (it + 1) to (answers[it] - 'A') }
+    val shaded = answers.indices.filter { answers[it] in 'A'..'Z' }.associate { (it + 1) to setOf(answers[it] - 'A') }
     val painter = ComposePainter(this, ppm, measurer)
     SheetDrawing.draw(painter, layout, page, header.copy(showLetters = true), shaded)
     if (!name.isNullOrBlank()) painter.text(name, SheetLayout.NAME_X + 2.5f, SheetLayout.NAME_BOX_Y + 7.4f, 4.6f, false, TextAlign.LEFT, 0xFF1F3A8A.toInt())

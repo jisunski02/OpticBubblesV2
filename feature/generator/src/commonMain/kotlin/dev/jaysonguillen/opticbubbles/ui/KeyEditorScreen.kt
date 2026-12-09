@@ -48,6 +48,18 @@ import dev.jaysonguillen.opticbubbles.data.AnswerKey
 import dev.jaysonguillen.opticbubbles.data.Repository
 import dev.jaysonguillen.opticbubbles.sheet.SheetSpec
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+
+/**
+ * How a key that is the school's is changed: through the school, which records who changed which answers and when (nobody approves it, and no reason is asked
+ * for). [send] says what the school did: null when it made the change, otherwise why it refused. [history] lists the earlier edits for the people allowed to see
+ * them, and [faculty] lets admins choose which faculty may change the key.
+ */
+class SchoolKeyEdit(
+    val send: suspend (name: String, answers: String, alsoAccept: String, maxCorrect: Int, passingMark: Int?) -> String?,
+    val history: (suspend () -> List<String>?)? = null,
+    val faculty: KeyFacultyAccess? = null,
+)
 
 /** [keyId] null creates a new key; otherwise the existing one is loaded and updated. */
 @Composable
@@ -58,12 +70,15 @@ fun KeyEditorScreen(
     exporter: SheetExporter,
     /** A part of a board exam: adds the weight it carries in the general average, and calls the passing mark a minimum rating. */
     board: Boolean = false,
-    onPreview: (SheetSpec, String) -> Unit,
+    /** Shows the sheet: with the key's right answers filled in (the third argument, one letter per item, `_` for unset) or blank when that is empty. */
+    onPreview: (SheetSpec, String, String) -> Unit,
     onClose: () -> Unit,
     /** Called after a save with the key's id and whether it was just made, so the app can send it to the school. */
     onSaved: (keyId: Long, created: Boolean) -> Unit = { _, _ -> },
-    /** Why the key can't be changed (it belongs to the school), or null when it can. */
+    /** Why this person can't change the key (admins only look at the school's keys, and only the faculty who own one change it), or null when they can. */
     lockedReason: String? = null,
+    /** Set when the key belongs to the school: saving sends the change to the school, which records it, instead of only changing it here. */
+    schoolEdit: SchoolKeyEdit? = null,
 ) {
     var name by remember { mutableStateOf("") }
     var questionsText by remember { mutableStateOf("20") }
@@ -81,6 +96,14 @@ fun KeyEditorScreen(
     val header = LocalSheetHeader.current
     var onSheet by remember { mutableStateOf(false) }
     var nameMissing by remember { mutableStateOf(false) }
+    // Changing a key that is the school's: whether it is being sent, what the school said if it refused, and the earlier edits.
+    // The answers the key had when it was opened, so the list can show what has been changed.
+    var originalAnswers by remember { mutableStateOf<List<String>>(emptyList()) }
+    var sending by remember { mutableStateOf(false) }
+    var sendError by remember { mutableStateOf<String?>(null) }
+    var historyLines by remember { mutableStateOf<List<String>?>(null) }
+    var showingHistory by remember { mutableStateOf(false) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
 
     LaunchedEffect(keyId) {
         if (keyId != null) {
@@ -89,12 +112,31 @@ fun KeyEditorScreen(
                 questionsText = it.spec.questions.toString()
                 choices = it.spec.choices
                 accepted = AnswerKey.decode(it.answers, it.alsoAccept)
+                originalAnswers = accepted
                 maxCorrect = it.maxCorrect
                 passingMark = it.passingMark
                 weightText = it.weight.toString()
             }
             loaded = true
         }
+    }
+
+    if (showingHistory) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showingHistory = false },
+            title = { Text("Edit history") },
+            text = {
+                val lines = historyLines
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    when {
+                        lines == null -> Text("Loading…")
+                        lines.isEmpty() -> Text("Nobody has changed this key yet.")
+                        else -> lines.forEach { line -> Text(line, style = MaterialTheme.typography.bodySmall) }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showingHistory = false }) { Text("Close") } },
+        )
     }
 
     val questions = questionsText.toIntOrNull()?.takeIf { it in SheetSpec.MIN_QUESTIONS..SheetSpec.MAX_QUESTIONS }
@@ -104,9 +146,27 @@ fun KeyEditorScreen(
         List(s.questions) { i -> AnswerKey.letters(accepted.getOrElse(i) { "" }.filter { it in s.choiceLetters }).take(maxCorrect) }
     }
     val answered = shown?.count { it.isNotEmpty() } ?: 0
-    val canSave = lockedReason == null && spec != null && shown != null && name.isNotBlank() && (!board || (weightText.toIntOrNull() ?: 0) >= 1)
+    val canSave = lockedReason == null && !sending && spec != null && shown != null && name.isNotBlank() && (!board || (weightText.toIntOrNull() ?: 0) >= 1)
     fun save() {
         val (main, also) = AnswerKey.encode(shown!!)
+        if (schoolEdit != null && keyId != null) {
+            // The school decides: its server records the change and recalculates the sheets already scored, and only then is it changed here.
+            sending = true
+            sendError = null
+            scope.launch {
+                val problem = try {
+                    schoolEdit.send(name.trim(), main, also, maxCorrect, passingMark)
+                } finally {
+                    sending = false
+                }
+                if (problem != null) sendError = problem else {
+                    repo.updateKey(keyId, name, spec!!, main, also, maxCorrect, passingMark)
+                    onSaved(keyId, false)
+                    onClose()
+                }
+            }
+            return
+        }
         val id = if (keyId == null) repo.addKey(subjectId, name, spec!!, main, also, maxCorrect, passingMark)
         else { repo.updateKey(keyId, name, spec!!, main, also, maxCorrect, passingMark); keyId }
         if (board) repo.setKeyWeight(id, weightText.toIntOrNull()?.coerceAtLeast(1) ?: 1)
@@ -114,6 +174,39 @@ fun KeyEditorScreen(
         onClose()
     }
 
+    val readOnly = lockedReason != null && schoolEdit != null
+    if (onSheet && spec != null && shown != null && schoolEdit != null) {
+        // The school's keys are edited as a plain list of letters with Save on the same screen (or only looked at, for people who don't change them).
+        KeyAnswersEditor(
+            title = name.ifBlank { "Answer key" }, spec = spec, answers = shown, original = originalAnswers, maxCorrect = maxCorrect,
+            onAnswers = { accepted = it }, onBack = { onSheet = false },
+            saveEnabled = canSave, saving = sending, readOnly = readOnly,
+            onSave = { if (name.isBlank()) { nameMissing = true; onSheet = false } else save() },
+            extra = {
+                sendError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
+            },
+        )
+        return
+    }
+    if (readOnly && spec != null && shown != null && schoolEdit != null && lockedReason != null) {
+        SchoolKeyView(
+            name = name, spec = spec, answered = answered,
+            passingMarkText = if (passingMark != null) "Passing mark ${passingMark}% (set on this key)." else "Passing mark ${subjectMark ?: appMark}% (the default).",
+            note = lockedReason,
+            onLookAtAnswers = { onSheet = true },
+            onPreview = { onPreview(spec, name.ifBlank { "answer-sheet" }, keyAnswersText(shown)) },
+            onHistory = schoolEdit.history?.let { history ->
+                {
+                    showingHistory = true
+                    historyLines = null
+                    scope.launch { historyLines = history() ?: emptyList() }
+                }
+            },
+            faculty = schoolEdit.faculty,
+            onBack = onClose,
+        )
+        return
+    }
     if (onSheet && spec != null && shown != null) {
         AnswerSheetEditor(
             spec, shown, maxCorrect = maxCorrect, onAccepted = { accepted = it },
@@ -134,8 +227,9 @@ fun KeyEditorScreen(
                 onBack = onClose,
             )
         },
+        // A key that is the school's is saved from the list of answers, not from this form.
         bottomBar = {
-            Surface(color = MaterialTheme.colorScheme.surfaceContainerLowest, shadowElevation = 8.dp) {
+            if (schoolEdit == null) Surface(color = MaterialTheme.colorScheme.surfaceContainerLowest, shadowElevation = 8.dp) {
                 Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Button(
                         enabled = canSave,
@@ -179,7 +273,12 @@ fun KeyEditorScreen(
                             modifier = Modifier.fillMaxWidth(),
                         )
                         Spacer(Modifier.height(20.dp))
-                        SpecPicker(questionsText, { questionsText = it }, choices, { choices = it })
+                        if (schoolEdit != null) {
+                            Text("Size", style = MaterialTheme.typography.titleSmall)
+                            Text("${spec?.summary ?: ""}. The size of a key can't change once it belongs to the school.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        } else {
+                            SpecPicker(questionsText, { questionsText = it }, choices, { choices = it })
+                        }
                         Spacer(Modifier.height(20.dp))
                         Text("Correct answers per item", style = MaterialTheme.typography.titleSmall)
                         Spacer(Modifier.height(8.dp))
@@ -224,13 +323,13 @@ fun KeyEditorScreen(
                         Spacer(Modifier.height(20.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             OutlinedButton(
-                                onClick = { spec?.let { onPreview(it, name.ifBlank { "answer-sheet" }) } },
+                                onClick = { spec?.let { onPreview(it, name.ifBlank { "answer-sheet" }, shown?.let(::keyAnswersText).orEmpty()) } },
                                 enabled = spec != null,
                                 modifier = Modifier.weight(1f),
                             ) {
                                 Icon(Icons.Rounded.Visibility, null, Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text("Preview sheet", maxLines = 1)
+                                Text("Preview answers", maxLines = 1)
                             }
                             OutlinedButton(
                                 onClick = { spec?.let { exporter.export(it, name.ifBlank { "answer-sheet" }, header) } },
@@ -270,7 +369,7 @@ fun KeyEditorScreen(
                             Button(onClick = { onSheet = true }, modifier = Modifier.fillMaxWidth().height(52.dp)) {
                                 Icon(Icons.Rounded.GridOn, null, Modifier.size(20.dp))
                                 Spacer(Modifier.width(8.dp))
-                                Text(if (answered == 0) "Set answers on the sheet" else "Edit answers on the sheet")
+                                Text(if (schoolEdit != null) "Edit answers and save" else if (answered == 0) "Set answers on the sheet" else "Edit answers on the sheet")
                             }
                         }
                     }

@@ -33,14 +33,18 @@ import kotlinx.coroutines.withContext
 
 /** The blank sheet as it will print, so a teacher can check it before handing it out. */
 @Composable
-fun SheetPreviewScreen(spec: SheetSpec, fileName: String, previewer: SheetPreviewer, exporter: SheetExporter, onBack: () -> Unit) {
+fun SheetPreviewScreen(
+    spec: SheetSpec, fileName: String, previewer: SheetPreviewer, exporter: SheetExporter, onBack: () -> Unit,
+    /** An answer key's right answers to show filled in on the sheet; empty shows the blank sheet that gets printed. */
+    shaded: Map<Int, Set<Int>> = emptyMap(),
+) {
     val header = LocalSheetHeader.current
     // null while drawing; an empty list means this platform can't preview.
-    val pages by produceState<List<ImageBitmap>?>(null, spec, header) { value = withContext(Dispatchers.Default) { previewer.render(spec, header) } }
+    val pages by produceState<List<ImageBitmap>?>(null, spec, header, shaded) { value = withContext(Dispatchers.Default) { previewer.render(spec, header, shaded) } }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        topBar = { OpticTopBar("Sheet preview", subtitle = spec.summary, onBack = onBack) },
+        topBar = { OpticTopBar(if (shaded.isEmpty()) "Sheet preview" else "Answer key preview", subtitle = if (shaded.isEmpty()) spec.summary else "${spec.summary} · right answers filled in", onBack = onBack) },
         bottomBar = {
             Surface(color = MaterialTheme.colorScheme.surfaceContainerLowest, shadowElevation = 8.dp) {
                 Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {

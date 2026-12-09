@@ -51,6 +51,7 @@ import dev.jaysonguillen.opticbubbles.ui.SignInScreen
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.ui.Alignment
+import dev.jaysonguillen.opticbubbles.ui.LocalAppActive
 import dev.jaysonguillen.opticbubbles.ui.LocalPermissions
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.produceState
@@ -65,9 +66,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import kotlin.time.Clock
 import dev.jaysonguillen.opticbubbles.ui.AccountScreen
-import dev.jaysonguillen.opticbubbles.navigation.KeyApprovalsRoute
 import dev.jaysonguillen.opticbubbles.navigation.StudentLinksRoute
-import dev.jaysonguillen.opticbubbles.ui.KeyApprovalsScreen
 import dev.jaysonguillen.opticbubbles.ui.StudentLinksScreen
 import dev.jaysonguillen.opticbubbles.navigation.PeopleRoute
 import dev.jaysonguillen.opticbubbles.navigation.PermissionsRoute
@@ -128,6 +127,11 @@ import dev.jaysonguillen.opticbubbles.ui.ScannerScreen
 import dev.jaysonguillen.opticbubbles.ui.SheetExporter
 import dev.jaysonguillen.opticbubbles.ui.SheetPreviewScreen
 import dev.jaysonguillen.opticbubbles.ui.SheetPreviewer
+import dev.jaysonguillen.opticbubbles.ui.keyAnswersText
+import dev.jaysonguillen.opticbubbles.ui.keyShading
+import dev.jaysonguillen.opticbubbles.ui.KeyFacultyAccess
+import dev.jaysonguillen.opticbubbles.ui.SchoolKeyEdit
+import dev.jaysonguillen.opticbubbles.ui.Capabilities
 import dev.jaysonguillen.opticbubbles.ui.SheetSettingsScreen
 import dev.jaysonguillen.opticbubbles.ui.StudentScreen
 import dev.jaysonguillen.opticbubbles.ui.SubjectScreen
@@ -151,6 +155,8 @@ private const val POLICY_REFRESH_MILLIS = 15 * 60 * 1000L
 fun App(
     /** A one-line note to show on the first screen, e.g. what a restore just did. */
     startMessage: String? = null,
+    /** False while the app isn't on screen (a minimized window, an app in the background): screens that keep asking the server for fresh information pause. */
+    active: Boolean = true,
 ) {
     // Provided by the platform app through Koin (see platformModule).
     val repo = appInject<Repository>()
@@ -165,9 +171,9 @@ fun App(
     val restored by session.restored.collectAsState()
     val now by produceState(Clock.System.now()) { while (true) { delay(60_000); value = Clock.System.now() } }
     val access = remember(sessionState, now) { sessionState.access(now) }
-    val permissions = remember(access) { policyPermissions(access) }
-    // The role decides which school tools exist at all: faculty have none, an admin has the people, a superadmin the people and the permissions.
     val role = (sessionState as? SessionState.SignedIn)?.account?.user?.role
+    val permissions = remember(access, role) { policyPermissions(access, role) }
+    // The role decides which school tools exist at all: faculty have none, an admin has the people, a superadmin the people and the permissions.
     val schoolAreas = if (access is Access.Allowed && role != null) areasFor(role) { capability -> permissions.allows(capability) } else emptyList()
     val schoolRole = role?.takeIf { schoolAreas.isNotEmpty() }
     val schoolApi = remember(session) { SchoolApi(session) }
@@ -200,7 +206,7 @@ fun App(
     val passingMark by remember { repo.passingMark() }.collectAsState(DEFAULT_PASSING_MARK)
     val sheetHeader by remember { repo.sheetHeader() }.collectAsState(SheetHeader())
     OpticTheme {
-        CompositionLocalProvider(LocalPassingMark provides passingMark, LocalSheetHeader provides sheetHeader, LocalPermissions provides permissions) {
+        CompositionLocalProvider(LocalPassingMark provides passingMark, LocalSheetHeader provides sheetHeader, LocalPermissions provides permissions, LocalAppActive provides active) {
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                 // Nothing in the app works without a school account, so the sign-in comes first.
                 if (!restored) {
@@ -268,7 +274,6 @@ fun App(
                         SchoolHubScreen(role, schoolAreas, (sessionState as? SessionState.SignedIn)?.account?.school?.name ?: "School", onOpen = { area ->
                             push(when (area) {
                                 SchoolArea.People -> PeopleRoute
-                                SchoolArea.Keys -> KeyApprovalsRoute
                                 SchoolArea.StudentLinks -> StudentLinksRoute
                                 SchoolArea.Permissions -> PermissionsRoute
                                 SchoolArea.Teaching -> TeachingRoute
@@ -279,13 +284,12 @@ fun App(
                             })
                         }, onBack = ::pop)
                     }
-                    composable<PeopleRoute> { PeopleScreen(schoolApi, schoolRole ?: "", onBack = ::pop) }
+                    composable<PeopleRoute> { PeopleScreen(schoolApi, schoolRole ?: "", (sessionState as? SessionState.SignedIn)?.account?.user?.id ?: "", onBack = ::pop) }
                     composable<TeachingRoute> { TeachingScreen(schoolApi, onBack = ::pop) }
                     composable<CorrectionsRoute> { CorrectionsScreen(schoolApi, onBack = ::pop) }
                     composable<ReleasesRoute> { ReleasesScreen(schoolApi, onBack = ::pop) }
                     composable<CalendarRoute> { CalendarScreen(schoolApi, onBack = ::pop) }
                     composable<AuditRoute> { AuditScreen(schoolApi, onBack = ::pop) }
-                    composable<KeyApprovalsRoute> { KeyApprovalsScreen(schoolApi, onBack = ::pop) }
                     composable<StudentLinksRoute> { StudentLinksScreen(schoolApi, onBack = ::pop) }
                     composable<PermissionsRoute> { PermissionsScreen(schoolApi, onBack = ::pop) }
                     composable<AccountRoute> { AccountScreen(session, repo, onBack = ::pop) }
@@ -318,7 +322,7 @@ fun App(
                             onBack = ::pop,
                             onOpenBatch = { classTab = 0; push(ClassRoute(route.id, it.id, route.name, it.name, board = true)) },
                             onEditPart = { push(KeyEditorRoute(route.id, it, board = true)) },
-                            onPreviewSheet = { push(SheetPreviewRoute(it.spec.questions, it.spec.choices, it.name)) },
+                            onPreviewSheet = { push(SheetPreviewRoute(it.spec.questions, it.spec.choices, it.name, keyAnswersText(AnswerKey.decode(it.answers, it.alsoAccept)))) },
                             onOpenExaminee = { push(ExamineeRoute(route.id, it.id)) },
                             transfer = transfer,
                         )
@@ -351,7 +355,7 @@ fun App(
                             onBack = ::pop,
                             onOpenClass = { classTab = 0; push(ClassRoute(route.id, it.id, route.name, it.name)) },
                             onEditKey = { push(KeyEditorRoute(route.id, it)) },
-                            onPreviewSheet = { push(SheetPreviewRoute(it.spec.questions, it.spec.choices, it.name)) },
+                            onPreviewSheet = { push(SheetPreviewRoute(it.spec.questions, it.spec.choices, it.name, keyAnswersText(AnswerKey.decode(it.answers, it.alsoAccept)))) },
                             message = message, onMessageShown = { message = null },
                         )
                     }
@@ -376,19 +380,39 @@ fun App(
                         val route = entry.toRoute<KeyEditorRoute>()
                         // The school's server owns its answer keys: one that came from it (or was sent to it) is only looked at here, and a new one is sent on saving.
                         val schoolKey = route.keyId != null && !route.board && repo.isSchoolKey(route.keyId)
+                        // Whether this faculty member may change the key (null while the school hasn't answered: what is known stands).
+                        val canChange by produceState<Boolean?>(null, route.keyId, role) {
+                            value = if (schoolKey && route.keyId != null && role == "faculty") KeyPublisher(session, repo).canChange(route.keyId) else null
+                        }
                         KeyEditorScreen(
                             repo, route.subjectId, route.keyId, exporter, board = route.board,
-                            onPreview = { spec, name -> push(SheetPreviewRoute(spec.questions, spec.choices, name)) },
+                            onPreview = { spec, name, answers -> push(SheetPreviewRoute(spec.questions, spec.choices, name, answers)) },
                             onClose = ::pop,
-                            lockedReason = if (schoolKey) "This answer key belongs to your school, so it can't be changed here." else null,
+                            // The faculty own the school's keys: the one who made a key (and anyone an admin names for it) changes it, and the school records every change.
+                            // Admins and the superadmin only look at a key, read its history and choose who may change it.
+                            lockedReason = when {
+                                !schoolKey -> null
+                                role == "admin" || role == "superadmin" -> "Admins look at answer keys; the faculty who made a key are the ones who change it. You can read its history and choose who else may change it."
+                                !permissions.allows(Capabilities.MANAGE_KEYS) -> "Your school hasn't let you change answer keys."
+                                canChange == false -> "Only the faculty who made this key, and anyone an admin names for it, can change it. Ask your admin to add you."
+                                else -> null
+                            },
+                            schoolEdit = if (schoolKey && route.keyId != null) SchoolKeyEdit(
+                                send = { name, answers, also, maxCorrect, mark -> KeyPublisher(session, repo).edit(route.keyId, name, answers, also, maxCorrect, mark) },
+                                history = if (role == "admin" || role == "superadmin") ({ KeyPublisher(session, repo).history(route.keyId) }) else null,
+                                faculty = if (role == "admin" || role == "superadmin") KeyFacultyAccess(
+                                    load = { KeyPublisher(session, repo).faculty(route.keyId) },
+                                    change = { personId, named -> KeyPublisher(session, repo).setFaculty(route.keyId, personId, named) },
+                                ) else null,
+                            ) else null,
                             onSaved = { savedKey, _ ->
-                                if (!route.board) appScope.launch { message = KeyPublisher(session, repo).publish(savedKey) }
+                                if (!route.board && !schoolKey) appScope.launch { message = KeyPublisher(session, repo).publish(savedKey) }
                             },
                         )
                     }
                     composable<SheetPreviewRoute> { entry ->
                         val route = entry.toRoute<SheetPreviewRoute>()
-                        SheetPreviewScreen(SheetSpec(route.questions, route.choices), route.fileName, previewer, exporter, onBack = ::pop)
+                        SheetPreviewScreen(SheetSpec(route.questions, route.choices), route.fileName, previewer, exporter, onBack = ::pop, shaded = keyShading(route.answers))
                     }
                     composable<ScanSetupRoute> { entry ->
                         val route = entry.toRoute<ScanSetupRoute>()

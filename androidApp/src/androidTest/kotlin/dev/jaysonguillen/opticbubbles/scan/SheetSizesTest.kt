@@ -53,7 +53,7 @@ class SheetSizesTest {
             val layout = SheetLayout.build(spec)
             val file = File(dir, "answer-sheet-%03d-shaded.pdf".format(n))
             file.outputStream().use { out ->
-                AnswerSheetPdf.write(layout, out, shadedAnswers = (1..n).associateWith { master[it - 1] - 'A' })
+                AnswerSheetPdf.write(layout, out, shadedAnswers = (1..n).associateWith { setOf(master[it - 1] - 'A') })
             }
 
             ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->

@@ -29,8 +29,8 @@ object SheetDrawing {
     /** Room the shading guide takes at the right end of the instructions strip. */
     private const val GUIDE_WIDTH = 56f
 
-    /** [shaded] is only for testing the scanner: question number -> choice index to fill in. */
-    fun draw(p: Painter, layout: SheetLayout, page: PageLayout, header: SheetHeader = SheetHeader(), shaded: Map<Int, Int> = emptyMap()) {
+    /** [shaded] fills in bubbles (answer-key previews and scanner tests): question number -> the choice indexes to fill in (an item can have several). */
+    fun draw(p: Painter, layout: SheetLayout, page: PageLayout, header: SheetHeader = SheetHeader(), shaded: Map<Int, Set<Int>> = emptyMap()) {
         for (m in page.markers) {
             p.fillRect(m.x, m.y, m.size, m.size, BLACK)
             if (m.hollow) {
@@ -49,7 +49,7 @@ object SheetDrawing {
 
         val outline = 0.6f * MM_PER_PT
         for (b in page.bubbles) {
-            if (shaded[b.question] == b.choiceIndex) p.fillCircle(b.cx, b.cy, layout.bubbleRadius, BLACK)
+            if (b.choiceIndex in shaded[b.question].orEmpty()) p.fillCircle(b.cx, b.cy, layout.bubbleRadius, BLACK)
             p.strokeCircle(b.cx, b.cy, layout.bubbleRadius, outline, BLACK)
         }
     }

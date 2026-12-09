@@ -11,6 +11,11 @@ import kotlinx.serialization.json.JsonElement
 data class SchoolUser(
     val id: String, val name: String, val email: String, val role: String, val status: String,
     @SerialName("last_login_at") val lastLoginAt: String? = null,
+    /** Has a session that hasn't ended. */
+    @SerialName("signed_in") val signedIn: Boolean = false,
+    /** Their app asked the server within the last few minutes. */
+    val online: Boolean = false,
+    @SerialName("last_active_at") val lastActiveAt: String? = null,
 )
 
 @Serializable
@@ -18,14 +23,13 @@ data class PendingInvitation(val id: String, val email: String, val role: String
 
 /** An answer key an admin is asked to approve. */
 @Serializable
-data class KeyToApprove(
+data class ReadyKey(
     val id: String, val name: String, val subject: SubjectRef, val questions: Int, val choices: Int,
     @SerialName("created_by") val createdBy: String? = null,
 )
 
 @Serializable data class SubjectRef(val id: String, val name: String = "")
 
-@Serializable data class KeyAnswers(val answers: String = "", @SerialName("also_accept") val alsoAccept: List<String> = emptyList())
 
 @Serializable data class StudentEntry(val id: String, val name: String, @SerialName("student_no") val studentNo: String? = null, val archived: Boolean = false)
 
@@ -41,9 +45,8 @@ data class LinkStatus(
 @Serializable data class IssuedLink(val url: String, val pin: String)
 
 @Serializable internal data class SchoolSubjectsReply(val subjects: List<SubjectRef>)
-@Serializable internal data class KeysToApproveReply(val keys: List<KeyToApprove>)
+@Serializable internal data class ReadyKeysReply(val keys: List<ReadyKey>)
 @Serializable private data class StudentSearchReply(val students: List<StudentEntry>)
-@Serializable private data class RejectBody(val reason: String)
 @Serializable private data class UsersReply(val users: List<SchoolUser>)
 @Serializable private data class InvitationsReply(val invitations: List<PendingInvitation>)
 @Serializable private data class CapabilitiesReply(val roles: Map<String, Map<String, Capability>>)
@@ -59,7 +62,7 @@ fun rolesThatCanBeInvitedBy(role: String): List<String> = when (role) {
 }
 
 /** What each role's school screens offer: a faculty member gets none, an admin the people, a superadmin the people and the permissions. */
-enum class SchoolArea { People, Teaching, Keys, Corrections, Releases, StudentLinks, Calendar, Permissions, Audit }
+enum class SchoolArea { People, Teaching, Corrections, Releases, StudentLinks, Calendar, Permissions, Audit }
 
 fun schoolAreasFor(role: String, allows: (String) -> Boolean = { true }): List<SchoolArea> = areasFor(role, allows)
 
@@ -92,24 +95,6 @@ class SchoolApi(internal val session: SessionManager) {
     }
 
     /** Answer keys waiting for approval, across every subject. */
-    suspend fun keysWaitingForApproval(): List<KeyToApprove> {
-        val result = mutableListOf<KeyToApprove>()
-        for (subject in session.get("/v1/subjects", SchoolSubjectsReply.serializer()).subjects) {
-            result += session.get("/v1/subjects/${subject.id}/keys?status=pending", KeysToApproveReply.serializer()).keys
-        }
-        return result
-    }
-
-    suspend fun keyAnswers(keyId: String): KeyAnswers = session.get("/v1/keys/$keyId", KeyAnswers.serializer())
-
-    suspend fun approveKey(keyId: String) {
-        session.post("/v1/keys/$keyId/approve", "{}", JsonElement.serializer())
-    }
-
-    suspend fun sendKeyBack(keyId: String, reason: String) {
-        session.post("/v1/keys/$keyId/reject", json.encodeToString(RejectBody.serializer(), RejectBody(reason.trim())), JsonElement.serializer())
-    }
-
     suspend fun students(search: String): List<StudentEntry> {
         val query = if (search.isBlank()) "" else "&search=" + search.trim().encodeUrl()
         return session.get("/v1/students?limit=50$query", StudentSearchReply.serializer()).students

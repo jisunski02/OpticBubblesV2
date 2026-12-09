@@ -120,6 +120,21 @@ class SessionManager(
         endSession(SignedOutReason.YouSignedOut)
     }
 
+    /**
+     * Tells the server this app is going away (its window is closing, or it went to the background), so the person shows as offline at once instead of a
+     * few minutes later. Best effort: it never throws, does nothing when nobody is signed in or there is no connection, and an app that is killed can't say
+     * it (the server then notices after about three minutes). The next request the app makes puts the person back online.
+     */
+    suspend fun goAway() {
+        if (mutableState.value !is SessionState.SignedIn) return
+        try {
+            authorized(HttpMethod.Post, "/v1/auth/away", "{}")
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (ignored: Exception) {
+        }
+    }
+
     /** Fetches who the server says this is, and what they may do, now. */
     suspend fun refreshAccount() {
         val current = signedIn()
@@ -136,6 +151,8 @@ class SessionManager(
     suspend fun <T> post(path: String, body: String?, serializer: KSerializer<T>): T = decode(serializer, authorized(HttpMethod.Post, path, body))
 
     suspend fun <T> put(path: String, body: String?, serializer: KSerializer<T>): T = decode(serializer, authorized(HttpMethod.Put, path, body))
+
+    suspend fun <T> patch(path: String, body: String?, serializer: KSerializer<T>): T = decode(serializer, authorized(HttpMethod.Patch, path, body))
 
     suspend fun delete(path: String) {
         authorized(HttpMethod.Delete, path, null)

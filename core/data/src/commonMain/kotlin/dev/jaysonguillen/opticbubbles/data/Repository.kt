@@ -169,11 +169,40 @@ class Repository(db: OpticBubblesDb, private val now: () -> Long, private val ne
         return Downloaded(id, created = true)
     }
 
+    /** The id on this device of the answer key the school knows by [remoteId], or null if it hasn't been downloaded. */
+    fun localIdOfRemoteKey(remoteId: String): Long? = q.selectLocalOfRemoteKey(remoteId).executeAsOneOrNull()
+
     /** The school's id for a subject that came from it, or null for one made on this device. */
     fun remoteIdOfSubject(subjectId: Long): String? = q.selectRemoteOfSubject(subjectId).executeAsOneOrNull()
 
+    /** The school's id for an answer key that is the school's, or null for one that only exists on this device. */
+    fun remoteIdOfKey(keyId: Long): String? = q.selectRemoteOfKey(keyId).executeAsOneOrNull()
+
     /** True for an answer key that is the school's (downloaded, or made here and sent to it): the school's server owns it, so it is not edited here. */
     fun isSchoolKey(keyId: Long): Boolean = q.selectIsSchoolKey(keyId).executeAsOne() > 0
+
+    /** The school's ids of the scans already on this device: ones that came down from the school and ones this device sent up. */
+    fun knownScanIds(): Set<String> = q.selectKnownScanIds().executeAsList().filterNotNull().toSet()
+
+    /** The id on this device of the class the school knows by [remoteId], or null if it hasn't been downloaded. */
+    fun localIdOfRemoteClass(remoteId: String): Long? = q.selectClassByRemote(remoteId).executeAsOneOrNull()
+
+    /** The id on this device of the student the school knows by [remoteId] in the class [classId], or null. */
+    fun localIdOfRemoteStudent(remoteId: String, classId: Long): Long? = q.selectStudentByRemote(remoteId, classId).executeAsOneOrNull()
+
+    /**
+     * Saves a score that came from the school (made on another device or earlier): scored here from [answers] with the key as it is on this device, remembered by the
+     * school's [remoteId] so it is saved once, and never queued to go back up. [studentId] is null for a sheet nobody has been named for yet.
+     */
+    fun saveDownloadedResult(remoteId: String, classId: Long, studentId: Long?, key: AnswerKey, answers: String, scannedAt: Long, scanNo: Int?): Boolean {
+        if (remoteId in knownScanIds()) return false
+        val score = Scoring.score(key, answers)
+        val resultId = tx.insertReturningId {
+            q.insertResult(studentId, subjectOf(classId), key.id, score.correct.toLong(), score.total.toLong(), answers, scannedAt, null, null, scanNo?.toLong(), classId)
+        }
+        q.insertRemoteScan(remoteId, resultId)
+        return true
+    }
 
     /** Remembers that a key made here is now the school's, under the id the server gave it. */
     fun linkPublishedKey(keyId: Long, remoteId: String) = q.insertRemoteKey(remoteId, keyId)

@@ -42,9 +42,9 @@ import kotlin.test.Test
 
 /**
  * A whole school day through the real app, against a real running server, taking a picture at every step: the superadmin looks over the school, the
- * admin approves the teacher's answer key, releases the results and makes a student's link, and the teacher downloads her classes and scans a sheet
- * that goes up to the school. It only runs when `OPTICBUBBLES_E2E=1` (it needs the server running and the demo school seeded); pictures go to
- * `OPTICBUBBLES_E2E_OUT`, and `OPTICBUBBLES_E2E_KEY` names the answer key the teacher has submitted for approval.
+ * admin releases the results and makes a student's link, and the teacher downloads her classes and scans a sheet that goes up to the school. Nobody
+ * approves answer keys (the teacher who made one owns it), so the key is ready as soon as she made it. It only runs when `OPTICBUBBLES_E2E=1` (it needs
+ * the server running and the demo school seeded); pictures go to `OPTICBUBBLES_E2E_OUT`, and `OPTICBUBBLES_E2E_KEY` names the answer key the teacher made.
  */
 @OptIn(ExperimentalTestApi::class)
 class EndToEndJourneyTest {
@@ -61,7 +61,7 @@ class EndToEndJourneyTest {
         setContent {
             androidx.compose.runtime.LaunchedEffect(Unit) { session.restore() }
             CompositionLocalProvider(LocalScanFromFiles provides true, LocalSignInPrefill provides SignInPrefill(server, "demo", email, password)) {
-                AppKoin(platformModule({ database.repository }, { _, _, _ -> }, { _, _ -> emptyList() }, { }, { _, _, _, _ -> null }, NoDataTransfer, session)) { App() }
+                AppKoin(platformModule({ database.repository }, { _, _, _ -> }, { _, _, _ -> emptyList() }, { }, { _, _, _, _ -> null }, NoDataTransfer, session)) { App() }
             }
         }
         return Window(session, database)
@@ -115,8 +115,26 @@ class EndToEndJourneyTest {
     fun theWholeSchoolDayInOrder() {
         if (!enabled) return
         superadminLooksOverTheSchool()
-        adminApprovesReleasesAndMakesALink()
+        adminReleasesAndMakesALink()
         teacherDownloadsAndScans()
+    }
+
+    /** What an admin sees under People: other admins and faculty, never the superadmin. Needs only the server and the demo school. */
+    @Test
+    fun anAdminDoesNotSeeTheSuperadminUnderPeople() {
+        if (!enabled) return
+        step = 60
+        runComposeUiTest {
+            openApp("admin-people", "demo-school-admin@example.test", "admin-password-2026")
+            waitText("Sign in to your school to start.")
+            signIn()
+            tapIcon("School tools"); waitText("Admin tools")
+            tap("People"); waitText("Demo Teacher")
+            shot("admin-people-no-superadmin")
+            check(!text("Demo School Admin")) { "the admin is listed in their own People screen" }
+            check(!text("Demo Superadmin")) { "the superadmin's name is shown to an admin" }
+            check(onAllNodesWithText("demo-superadmin@example.test", substring = true).fetchSemanticsNodes().isEmpty()) { "the superadmin's address is shown to an admin" }
+        }
     }
 
     private fun superadminLooksOverTheSchool() {
@@ -136,7 +154,7 @@ class EndToEndJourneyTest {
         }
     }
 
-    private fun adminApprovesReleasesAndMakesALink() {
+    private fun adminReleasesAndMakesALink() {
         step = 20
         runComposeUiTest {
             openApp("admin", "demo-school-admin@example.test", "admin-password-2026")
@@ -145,9 +163,6 @@ class EndToEndJourneyTest {
             tapIcon("School tools")
             waitText("Admin tools")
             shot("admin-school-tools")
-            tap("Answer keys to approve"); waitText(keyName); shot("key-waiting-for-approval")
-            tap("Look at answers"); waitText("1-10: ABCDABCDAB"); shot("looking-at-the-key's-answers")
-            tap("Approve"); waitText("Nothing is waiting for you."); shot("key-approved"); back()
             tap("Corrections to approve"); waitFor("the list") { text("Nothing is waiting for you.") || text("Approve") }; shot("corrections"); back()
             tap("Release results"); waitText("7-Sampaguita"); shot("pick-a-class-to-release-to")
             tap("Open"); waitText(keyName)

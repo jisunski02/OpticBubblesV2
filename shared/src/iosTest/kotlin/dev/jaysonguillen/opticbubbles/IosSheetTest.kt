@@ -34,7 +34,7 @@ class IosSheetTest {
             val layout = SheetLayout.build(spec)
             val rnd = Random(n * 10 + choices)
             val answers = IntArray(n) { rnd.nextInt(choices) }
-            val shaded = (1..n).associateWith { answers[it - 1] }
+            val shaded = (1..n).associateWith { setOf(answers[it - 1]) }
             val flat = PdfInspector.render(IosSheetRendering.pdf(layout, shaded = shaded), layout)
             val frame = framed(flat)
             val result = SheetReader.read(frame, layout, layout.pages[0])
@@ -50,7 +50,7 @@ class IosSheetTest {
     @Test
     fun blankItemsStayBlank() {
         val layout = SheetLayout.build(SheetSpec(40, 4))
-        val shaded = (1..40).filter { it % 3 != 0 }.associateWith { it % 4 }
+        val shaded = (1..40).filter { it % 3 != 0 }.associateWith { setOf(it % 4) }
         val result = SheetReader.read(framed(PdfInspector.render(IosSheetRendering.pdf(layout, shaded = shaded), layout)), layout, layout.pages[0]) as SheetReading.Success
         for (q in 1..40) assertEquals(if (q % 3 == 0) '_' else 'A' + q % 4, result.answers[q - 1], "item $q")
     }

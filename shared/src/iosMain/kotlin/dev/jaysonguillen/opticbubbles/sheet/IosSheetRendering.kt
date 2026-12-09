@@ -25,9 +25,9 @@ object IosSheetRendering {
 
     /**
      * An A4 PDF, one page per [SheetLayout] page, at 1 mm = 72 / 25.4 pt so printing at 100% keeps the geometry.
-     * [shaded] (question -> choice index) is only for testing the scanner.
+     * [shaded] (question -> choice indexes) is only for testing the scanner.
      */
-    fun pdf(layout: SheetLayout, header: SheetHeader = SheetHeader(), shaded: Map<Int, Int> = emptyMap()): NSData {
+    fun pdf(layout: SheetLayout, header: SheetHeader = SheetHeader(), shaded: Map<Int, Set<Int>> = emptyMap()): NSData {
         val renderer = UIGraphicsPDFRenderer(bounds = CGRectMake(0.0, 0.0, layout.pageWidth * PT_PER_MM, layout.pageHeight * PT_PER_MM))
         return renderer.PDFDataWithActions { context ->
             for (page in layout.pages) {
@@ -38,13 +38,13 @@ object IosSheetRendering {
     }
 
     /** Each page drawn on white, [widthPx] pixels wide, as a picture. */
-    fun previews(layout: SheetLayout, header: SheetHeader = SheetHeader(), widthPx: Int = 1500): List<ImageBitmap> {
+    fun previews(layout: SheetLayout, header: SheetHeader = SheetHeader(), widthPx: Int = 1500, shaded: Map<Int, Set<Int>> = emptyMap()): List<ImageBitmap> {
         val unit = widthPx / layout.pageWidth.toDouble()
         return layout.pages.mapNotNull { page ->
             val image = bitmap(widthPx.toDouble(), layout.pageHeight * unit) { ctx ->
                 UIColor.whiteColor.setFill()
                 platform.CoreGraphics.CGContextFillRect(ctx, CGRectMake(0.0, 0.0, widthPx.toDouble(), layout.pageHeight * unit))
-                SheetDrawing.draw(UiKitPainter(ctx, unit), layout, page, header)
+                SheetDrawing.draw(UiKitPainter(ctx, unit), layout, page, header, shaded)
             }
             UIImagePNGRepresentation(image)?.toByteArray()?.let(::decodeImage)
         }

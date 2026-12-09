@@ -22,7 +22,7 @@ class AndroidSheetPreviewerTest {
     @Test
     fun drawsTheRealSheetOnOnePage() {
         for (spec in listOf(SheetSpec(20, 4), SheetSpec(150, 5), SheetSpec(20, 3))) {
-            val pages = previewer.render(spec, SheetHeader())
+            val pages = previewer.render(spec, SheetHeader(), emptyMap())
             assertEquals("$spec should be one page", 1, pages.size)
             val bmp = pages[0].asAndroidBitmap()
             assertEquals(1500, bmp.width)
@@ -41,7 +41,7 @@ class AndroidSheetPreviewerTest {
 
     @Test
     fun rendersRepeatedlyWithoutLeavingFilesBehind() {
-        repeat(3) { previewer.render(SheetSpec(40, 4), SheetHeader()) }
+        repeat(3) { previewer.render(SheetSpec(40, 4), SheetHeader(), emptyMap()) }
         val cache = InstrumentationRegistry.getInstrumentation().targetContext.cacheDir
         assertTrue("temporary PDF should be cleaned up", !java.io.File(cache, "preview.pdf").exists())
     }

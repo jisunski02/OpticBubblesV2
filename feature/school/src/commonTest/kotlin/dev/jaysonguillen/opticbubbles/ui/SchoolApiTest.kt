@@ -41,16 +41,17 @@ class SchoolApiTest {
     @Test
     fun eachRoleGetsItsOwnToolsAndFacultyGetsNone() {
         assertEquals(
-            listOf(SchoolArea.People, SchoolArea.Teaching, SchoolArea.Keys, SchoolArea.Corrections, SchoolArea.Releases, SchoolArea.StudentLinks, SchoolArea.Calendar, SchoolArea.Permissions, SchoolArea.Audit),
+            listOf(SchoolArea.People, SchoolArea.Teaching, SchoolArea.Corrections, SchoolArea.Releases, SchoolArea.StudentLinks, SchoolArea.Calendar, SchoolArea.Permissions, SchoolArea.Audit),
             schoolAreasFor("superadmin"),
         )
-        assertEquals(listOf(SchoolArea.People, SchoolArea.Teaching, SchoolArea.Keys, SchoolArea.Corrections, SchoolArea.Releases, SchoolArea.StudentLinks), schoolAreasFor("admin"))
+        assertEquals(listOf(SchoolArea.People, SchoolArea.Teaching, SchoolArea.Corrections, SchoolArea.Releases, SchoolArea.StudentLinks), schoolAreasFor("admin"))
         assertEquals(emptyList(), schoolAreasFor("student"))
     }
 
     @Test
     fun facultyGetStudentLinksAndReleasingOnlyWhenTheirSchoolAllowsIt() {
         assertEquals(listOf(SchoolArea.StudentLinks), schoolAreasFor("faculty") { false })
+        assertEquals(listOf(SchoolArea.StudentLinks), schoolAreasFor("faculty") { it == Capabilities.MANAGE_KEYS }, "making keys needs no school screen: nobody approves them and changes are made in the key itself")
         assertEquals(listOf(SchoolArea.StudentLinks, SchoolArea.Releases), schoolAreasFor("faculty") { it == Capabilities.RELEASE_RESULTS })
         assertTrue(SchoolArea.Calendar !in schoolAreasFor("admin"), "setting up the calendar is the superadmin's")
         assertTrue(SchoolArea.Audit !in schoolAreasFor("admin") && SchoolArea.Permissions !in schoolAreasFor("admin"))
@@ -66,12 +67,29 @@ class SchoolApiTest {
     }
 
     @Test
-    fun theStatusLineSaysWhatMattersAboutAPerson() {
-        fun person(status: String, last: String? = null) = SchoolUser("1", "A", "a@s.test", "faculty", status, last)
-        assertEquals("Active · hasn't signed in yet", statusLine(person("active")))
-        assertEquals("Active · last signed in 2026-12-01", statusLine(person("active", "2026-12-01T08:00:00Z")))
-        assertEquals("Switched off", statusLine(person("disabled")))
-        assertEquals("Invited", statusLine(person("invited")))
+    fun theStatusLineSaysWhetherTheyAreUsingTheAppRightNowAndWhenTheyWereLastSeen() {
+        fun person(status: String = "active", online: Boolean = false, signedIn: Boolean = false, active: String? = null, login: String? = null) =
+            SchoolUser("1", "A", "a@s.test", "faculty", status, login, signedIn, online, active)
+        val manila = 8 * 3_600_000L
+
+        assertEquals("Online now", statusLine(person(online = true, signedIn = true, active = "2026-12-01T08:00:00Z"), manila))
+        // The server says 08:00 UTC; on a clock eight hours ahead that is 4 PM, with AM or PM and the device's own time.
+        assertEquals("Offline · last seen Dec 1, 2026 4:00 PM", statusLine(person(signedIn = true, active = "2026-12-01T08:00:00Z"), manila), "a session left open doesn't make anyone look online")
+        assertEquals("Offline · last seen Dec 1, 2026 1:05 AM", statusLine(person(active = "2026-12-01T01:05:00Z"), 0))
+        assertEquals("Offline · last seen Dec 1, 2026 12:00 PM", statusLine(person(active = "2026-12-01T12:00:00Z"), 0), "noon is 12 PM")
+        assertEquals("Offline · last seen Dec 1, 2026 12:00 AM", statusLine(person(login = "2026-12-01T00:00:00Z"), 0), "falls back to the last login, and midnight is 12 AM")
+        assertEquals("Hasn't signed in yet", statusLine(person()))
+        assertEquals("Switched off", statusLine(person(status = "disabled", online = true)), "a switched-off account is never online")
+        assertEquals("Invited", statusLine(person(status = "invited")))
+        assertEquals("Offline · last seen 2026-12-01", statusLine(person(active = "2026-12-01 not a time"), 0), "an unreadable time falls back to the date")
+    }
+
+    @Test
+    fun presenceFieldsAreReadFromTheServersList() = runTest {
+        answers["GET /v1/users"] = """{"users":[{"id":"U1","name":"Mia","email":"m@s.test","role":"faculty","status":"active","last_login_at":"2026-12-01T00:00:00Z","signed_in":true,"online":true,"last_active_at":"2026-12-09T09:00:00Z"},{"id":"U2","name":"Ben","email":"b@s.test","role":"faculty","status":"active","last_login_at":null,"signed_in":false,"online":false,"last_active_at":null}]}"""
+        val (mia, ben) = api().users()
+        assertEquals(Triple(true, true, "2026-12-09T09:00:00Z"), Triple(mia.signedIn, mia.online, mia.lastActiveAt))
+        assertEquals(Triple(false, false, null), Triple(ben.signedIn, ben.online, ben.lastActiveAt))
     }
 
     @Test
@@ -109,23 +127,9 @@ class SchoolApiTest {
     }
 
     @Test
-    fun keysWaitingAreCollectedFromEverySubjectAndLookedAtThenApprovedOrSentBack() = runTest {
-        answers["GET /v1/subjects"] = """{"subjects":[{"id":"S1","name":"Math"},{"id":"S2","name":"Science"}]}"""
-        answers["GET /v1/subjects/S1/keys"] = """{"keys":[{"id":"K1","name":"Quiz 1","subject":{"id":"S1","name":"Math"},"questions":20,"choices":4,"created_by":"Mia"}]}"""
-        answers["GET /v1/subjects/S2/keys"] = """{"keys":[]}"""
-        answers["GET /v1/keys/K1"] = """{"id":"K1","answers":"ABCDABCDABCDABCDABCD","also_accept":[]}"""
-        val school = api()
-
-        val waiting = school.keysWaitingForApproval()
-        assertEquals(listOf("K1"), waiting.map { it.id })
-        assertEquals("Math · 20 items, 4 choices · by Mia", keySummary(waiting.single()))
-        assertTrue(seen.filter { it.url.encodedPath.endsWith("/keys") }.all { it.url.encodedQuery == "status=pending" }, "only the pending ones are asked for")
-        assertEquals("ABCDABCDABCDABCDABCD", school.keyAnswers("K1").answers)
-        school.approveKey("K1")
-        school.sendKeyBack("K1", "  item 7 is wrong ")
-        assertEquals("/v1/keys/K1/approve", seen[seen.size - 2].url.encodedPath)
-        assertEquals("/v1/keys/K1/reject", seen.last().url.encodedPath)
-        assertEquals("""{"reason":"item 7 is wrong"}""", bodyOf(seen.last()))
+    fun changedItemsAreReadAsOneLineEachWithUnsetAndTwoAnswerItemsNamed() {
+        val items = listOf(ChangedItem(3, "B", "C"), ChangedItem(7, "A", "A/D"), ChangedItem(9, "_", "B"))
+        assertEquals(listOf("Item 3: B to C", "Item 7: A to A or D", "Item 9: not set to B"), itemLines(items))
     }
 
     @Test

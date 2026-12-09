@@ -23,6 +23,6 @@ object DesktopSheetPreviewer : SheetPreviewer {
     /** About 180 dpi on A4: small print stays readable when zoomed in. */
     private const val WIDTH_PX = 1500
 
-    override fun render(spec: SheetSpec, header: SheetHeader): List<ImageBitmap> =
-        AnswerSheetPdf.render(SheetLayout.build(spec), header, WIDTH_PX).map { it.toComposeImageBitmap() }
+    override fun render(spec: SheetSpec, header: SheetHeader, shaded: Map<Int, Set<Int>>): List<ImageBitmap> =
+        AnswerSheetPdf.render(SheetLayout.build(spec), header, WIDTH_PX, shaded).map { it.toComposeImageBitmap() }
 }

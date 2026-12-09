@@ -30,7 +30,7 @@ class PlatformModuleTest {
     }
 
     private val exporter = SheetExporter { _, _, _ -> }
-    private val previewer = SheetPreviewer { _, _ -> emptyList() }
+    private val previewer = SheetPreviewer { _, _, _ -> emptyList() }
     private val scanner: ScannerScreen = { }
     private val annotator = ResultAnnotator { _, _, _, _ -> ByteArray(0) }
     private val transfer: DataTransfer = NoDataTransfer

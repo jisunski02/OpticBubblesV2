@@ -228,6 +228,30 @@ class SessionManagerTest {
     }
 
     @Test
+    fun saysItIsGoingAwayToTheServerWithTheSignInAndIgnoresAFailure() = runTest {
+        val session = manager { json(HttpStatusCode.OK, tokens("access-1", "refresh-1")) }
+        session.signIn("http://localhost:8080", "demo", "a@b.c", "x")
+        requests.clear()
+        session.goAway()
+
+        val request = requests.single()
+        assertEquals("http://localhost:8080/v1/auth/away", request.url.toString())
+        assertEquals("Bearer access-1", request.headers[HttpHeaders.Authorization])
+
+        val offline = SessionManager(MockEngine { if (it.url.encodedPath.endsWith("/login")) json(HttpStatusCode.OK, tokens("a", "r")) else throw RuntimeException("no route") }, InMemorySessionStore(), device)
+        offline.signIn("http://localhost:8080", "demo", "a@b.c", "x")
+        offline.goAway()                                  // no connection: nothing thrown
+        assertIs<SessionState.SignedIn>(offline.state.value, "going away never signs anyone out")
+    }
+
+    @Test
+    fun saysNothingWhenNobodyIsSignedIn() = runTest {
+        val session = manager { json(HttpStatusCode.OK, "{}") }
+        session.goAway()
+        assertTrue(requests.isEmpty())
+    }
+
+    @Test
     fun theDeviceIdIsMadeOnceAndKept() = runTest {
         val secrets = mutableMapOf<String, String>()
         val storage = object : SecretStorage {

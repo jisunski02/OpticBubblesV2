@@ -189,7 +189,7 @@ private fun ReleaseClassScreen(api: SchoolApi, schoolClass: ClassEntry, onBack: 
     var problem by remember { mutableStateOf<String?>(null) }
     var reload by remember { mutableStateOf(0) }
     val scope = rememberCoroutineScope()
-    val rows by produceState<List<Pair<KeyToApprove, Boolean>>?>(null, reload) {
+    val rows by produceState<List<Pair<ReadyKey, Boolean>>?>(null, reload) {
         value = try {
             api.readyKeys(schoolClass.subject.id).map { key -> key to (schoolClass.id in api.releasedClasses(key.id)) }
         } catch (cancelled: CancellationException) { throw cancelled } catch (failure: Exception) { problem = schoolProblem(failure); null }
