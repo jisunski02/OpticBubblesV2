@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -316,7 +317,7 @@ fun AuditScreen(api: SchoolApi, onBack: () -> Unit) {
     }
     androidx.compose.runtime.LaunchedEffect(filter) { load(false) }
     ScreenColumn("Activity log", "Newest first", onBack) {
-        Row(Modifier.verticalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             for ((prefix, label) in AUDIT_FILTERS) FilterChip(selected = filter == prefix, onClick = { filter = prefix }, label = { Text(label) })
         }
         OutlinedButton(onClick = { scope.attempt({ problem = it }) { check = api.verifyAudit() } }, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("Check that nothing was changed") }
