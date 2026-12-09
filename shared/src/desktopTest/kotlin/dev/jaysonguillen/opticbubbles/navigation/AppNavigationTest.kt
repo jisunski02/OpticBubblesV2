@@ -22,6 +22,7 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.runComposeUiTest
 import dev.jaysonguillen.opticbubbles.App
 import dev.jaysonguillen.opticbubbles.data.DesktopLocalDatabase
@@ -471,6 +472,27 @@ class AppNavigationTest {
         waitForText("Activity log")
         back()
         waitForText("My subjects")
+    }
+
+    @Test
+    fun everyScreenOfTheSuperadminsSchoolToolsOpensWithoutCrashingAndBackReturns() = runComposeUiTest {
+        showApp(session = signedInSession(role = "superadmin"))
+        waitForText("My subjects")
+        onNodeWithContentDescription("School tools").performClick()
+        waitForText("Superadmin tools")
+        // Each screen is opened and left; a screen that can't be laid out (this once crashed the Activity log) fails here.
+        // The marker is each screen's own subtitle, which the hub card of the same name doesn't have.
+        val screens = listOf(
+            "People" to "Your school's accounts", "Subjects and classes" to "Teaching setup", "Answer keys to approve" to "Submitted by faculty",
+            "Corrections to approve" to "Asked for by faculty", "Release results" to "Choose a class", "Student links" to "Personal link, PIN and QR",
+            "School year and terms" to "Dates as 2026-06-01", "What each role may do" to "Faculty, admins and students", "Activity log" to "Newest first",
+        )
+        for ((card, marker) in screens) {
+            onNodeWithText(card).performScrollTo().performClick()
+            waitForText(marker)
+            back()
+            waitForText("Superadmin tools")
+        }
     }
 
     @Test
