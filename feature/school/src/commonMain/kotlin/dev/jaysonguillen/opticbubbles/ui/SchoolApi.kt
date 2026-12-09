@@ -40,9 +40,9 @@ data class LinkStatus(
 /** A new link and its PIN, shown once. */
 @Serializable data class IssuedLink(val url: String, val pin: String)
 
-@Serializable private data class SubjectsReply(val subjects: List<SubjectRef>)
-@Serializable private data class KeysReply(val keys: List<KeyToApprove>)
-@Serializable private data class StudentsReply(val students: List<StudentEntry>)
+@Serializable private data class SchoolSubjectsReply(val subjects: List<SubjectRef>)
+@Serializable private data class KeysToApproveReply(val keys: List<KeyToApprove>)
+@Serializable private data class StudentSearchReply(val students: List<StudentEntry>)
 @Serializable private data class RejectBody(val reason: String)
 @Serializable private data class UsersReply(val users: List<SchoolUser>)
 @Serializable private data class InvitationsReply(val invitations: List<PendingInvitation>)
@@ -98,8 +98,8 @@ class SchoolApi(private val session: SessionManager) {
     /** Answer keys waiting for approval, across every subject. */
     suspend fun keysWaitingForApproval(): List<KeyToApprove> {
         val result = mutableListOf<KeyToApprove>()
-        for (subject in session.get("/v1/subjects", SubjectsReply.serializer()).subjects) {
-            result += session.get("/v1/subjects/${subject.id}/keys?status=pending", KeysReply.serializer()).keys
+        for (subject in session.get("/v1/subjects", SchoolSubjectsReply.serializer()).subjects) {
+            result += session.get("/v1/subjects/${subject.id}/keys?status=pending", KeysToApproveReply.serializer()).keys
         }
         return result
     }
@@ -116,7 +116,7 @@ class SchoolApi(private val session: SessionManager) {
 
     suspend fun students(search: String): List<StudentEntry> {
         val query = if (search.isBlank()) "" else "&search=" + search.trim().encodeUrl()
-        return session.get("/v1/students?limit=50$query", StudentsReply.serializer()).students
+        return session.get("/v1/students?limit=50$query", StudentSearchReply.serializer()).students
     }
 
     suspend fun linkStatus(studentId: String): LinkStatus = session.get("/v1/students/$studentId/access-link", LinkStatus.serializer())
