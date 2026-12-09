@@ -60,6 +60,10 @@ fun KeyEditorScreen(
     board: Boolean = false,
     onPreview: (SheetSpec, String) -> Unit,
     onClose: () -> Unit,
+    /** Called after a save with the key's id and whether it was just made, so the app can send it to the school. */
+    onSaved: (keyId: Long, created: Boolean) -> Unit = { _, _ -> },
+    /** Why the key can't be changed (it belongs to the school), or null when it can. */
+    lockedReason: String? = null,
 ) {
     var name by remember { mutableStateOf("") }
     var questionsText by remember { mutableStateOf("20") }
@@ -100,12 +104,13 @@ fun KeyEditorScreen(
         List(s.questions) { i -> AnswerKey.letters(accepted.getOrElse(i) { "" }.filter { it in s.choiceLetters }).take(maxCorrect) }
     }
     val answered = shown?.count { it.isNotEmpty() } ?: 0
-    val canSave = spec != null && shown != null && name.isNotBlank() && (!board || (weightText.toIntOrNull() ?: 0) >= 1)
+    val canSave = lockedReason == null && spec != null && shown != null && name.isNotBlank() && (!board || (weightText.toIntOrNull() ?: 0) >= 1)
     fun save() {
         val (main, also) = AnswerKey.encode(shown!!)
         val id = if (keyId == null) repo.addKey(subjectId, name, spec!!, main, also, maxCorrect, passingMark)
         else { repo.updateKey(keyId, name, spec!!, main, also, maxCorrect, passingMark); keyId }
         if (board) repo.setKeyWeight(id, weightText.toIntOrNull()?.coerceAtLeast(1) ?: 1)
+        onSaved(id, keyId == null)
         onClose()
     }
 
@@ -156,6 +161,9 @@ fun KeyEditorScreen(
             Modifier.fillMaxSize().padding(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding()),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
         ) {
+            if (lockedReason != null) item {
+                Text(lockedReason, Modifier.padding(bottom = 12.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+            }
             item {
                 AppCard {
                     Column(Modifier.padding(16.dp)) {

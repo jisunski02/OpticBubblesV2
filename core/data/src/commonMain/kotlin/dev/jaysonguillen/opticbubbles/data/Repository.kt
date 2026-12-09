@@ -169,6 +169,15 @@ class Repository(db: OpticBubblesDb, private val now: () -> Long, private val ne
         return Downloaded(id, created = true)
     }
 
+    /** The school's id for a subject that came from it, or null for one made on this device. */
+    fun remoteIdOfSubject(subjectId: Long): String? = q.selectRemoteOfSubject(subjectId).executeAsOneOrNull()
+
+    /** True for an answer key that is the school's (downloaded, or made here and sent to it): the school's server owns it, so it is not edited here. */
+    fun isSchoolKey(keyId: Long): Boolean = q.selectIsSchoolKey(keyId).executeAsOne() > 0
+
+    /** Remembers that a key made here is now the school's, under the id the server gave it. */
+    fun linkPublishedKey(keyId: Long, remoteId: String) = q.insertRemoteKey(remoteId, keyId)
+
     private fun subjectOf(classId: Long): Long =
         q.selectClass(classId) { _, subjectId, _, _ -> subjectId }.executeAsOneOrNull() ?: error("no class $classId")
 

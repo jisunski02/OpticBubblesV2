@@ -33,6 +33,14 @@ class PolicyPermissionsTest {
     }
 
     @Test
+    fun theSchoolsServerAlwaysOwnsSubjectsClassesAndStudentsForAnyoneSignedIn() {
+        val generous = policy.copy(capabilities = policy.capabilities + (Capabilities.EDIT_STRUCTURE to Capability(true)))
+        assertFalse(policyPermissions(Access.Allowed(generous)).allows(Capabilities.EDIT_STRUCTURE), "not even a policy that lists it can switch it on")
+        assertTrue(policyPermissions(Access.Unrestricted).allows(Capabilities.EDIT_STRUCTURE), "only the never-shown signed-out state could")
+        assertFalse(policyPermissions(Access.Blocked(BlockReason.Disabled)).allows(Capabilities.EDIT_STRUCTURE))
+    }
+
+    @Test
     fun aBlockedAccountMayDoNothing() {
         val permissions = policyPermissions(Access.Blocked(BlockReason.Disabled))
         assertFalse(permissions.allows(Capabilities.MANAGE_STUDENTS))
