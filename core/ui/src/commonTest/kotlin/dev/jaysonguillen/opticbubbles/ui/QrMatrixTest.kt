@@ -6,6 +6,13 @@ import kotlin.test.assertTrue
 
 /** The pictures were checked once with an independent decoder (OpenCV read three links back exactly); these keep the shape right. */
 class QrMatrixTest {
+    @Test
+    fun theSignInFormStartsEmptyAndFillsOnlyWhatTheEnvironmentGives() {
+        assertEquals(SignInPrefill(), SignInPrefill.from { null })
+        val some = mapOf("OPTICBUBBLES_SERVER" to "http://localhost:8080", "OPTICBUBBLES_EMAIL" to "a@s.test")
+        assertEquals(SignInPrefill(server = "http://localhost:8080", email = "a@s.test"), SignInPrefill.from { some[it] })
+    }
+
     private val link = "http://localhost:8080/s/" + "ab12".repeat(16)
 
     @Test
