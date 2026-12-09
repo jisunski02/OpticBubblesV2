@@ -3,6 +3,7 @@ package dev.jaysonguillen.opticbubbles.network
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertTrue
 import kotlin.time.Instant
 
 class AccessTest {
@@ -46,5 +47,14 @@ class AccessTest {
     @Test
     fun aDisabledAccountIsToldApartFromAnExpiredOne() {
         assertEquals(Access.Blocked(BlockReason.Disabled), signedIn(status = "disabled", validUntil = "2020-01-01T00:00:00Z").access(now))
+    }
+
+    @Test
+    fun anAccountsDatabaseKeyIsSafeInAFileNameAndDiffersPerPersonAndSchool() {
+        fun account(school: String, user: String) = Account(UserInfo(user, "N", "n@s.test", "faculty"), SchoolInfo(school, "School"), Policy(1, "active", emptyMap(), "2999-01-01T00:00:00Z"))
+        assertEquals("01SCHOOL-01USER", account("01SCHOOL", "01USER").databaseKey())
+        assertEquals("S1-U1", account("S/1", "U..1").databaseKey(), "slashes and dots are dropped")
+        assertTrue(account("S1", "U1").databaseKey() != account("S1", "U2").databaseKey())
+        assertTrue(account("S1", "U1").databaseKey() != account("S2", "U1").databaseKey())
     }
 }

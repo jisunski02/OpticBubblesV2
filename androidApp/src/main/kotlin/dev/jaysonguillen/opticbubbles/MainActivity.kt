@@ -6,6 +6,7 @@ import dev.jaysonguillen.opticbubbles.network.AndroidSecretStorage
 import dev.jaysonguillen.opticbubbles.network.DeviceInfo
 import dev.jaysonguillen.opticbubbles.network.SecureSessionStore
 import dev.jaysonguillen.opticbubbles.network.SessionManager
+import dev.jaysonguillen.opticbubbles.network.SessionState
 import dev.jaysonguillen.opticbubbles.network.defaultHttpEngine
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -18,7 +19,9 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -78,6 +81,10 @@ class MainActivity : ComponentActivity() {
         val session = SessionManager(defaultHttpEngine(), SecureSessionStore(AndroidSecretStorage(this)), DeviceInfo("android", android.os.Build.MODEL ?: "Android", "1.0"))
         setContent {
             androidx.compose.runtime.LaunchedEffect(Unit) { session.restore() }
+            // Each account has its own database on this phone, opened as soon as someone signs in (before anything is shown from it).
+            val sessionState by session.state.collectAsState()
+            val accountKey = (sessionState as? SessionState.SignedIn)?.account?.databaseKey()
+            val activeAccount = remember(accountKey) { database.useAccount(accountKey); accountKey }
             if (restoring) {
                 OpticTheme {
                     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -88,7 +95,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             } else {
-                key(generation) {
+                key(generation, activeAccount) {
                     AppKoin(
                         platformModule(
                             repository = { database.repository },

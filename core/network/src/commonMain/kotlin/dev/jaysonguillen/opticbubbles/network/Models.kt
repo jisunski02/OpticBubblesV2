@@ -30,7 +30,13 @@ data class Policy(
 
 /** What the app shows and remembers about the signed-in person. */
 @Serializable
-data class Account(val user: UserInfo, val school: SchoolInfo, val policy: Policy)
+data class Account(val user: UserInfo, val school: SchoolInfo, val policy: Policy) {
+    /**
+     * A name for this person's local database, so each account on a device has its own and one account never sees another's data. The ids are the
+     * server's (unique ULIDs), reduced to letters and digits so the name is safe in a file name.
+     */
+    fun databaseKey(): String = "${school.id}-${user.id}".filter { it.isLetterOrDigit() || it == '-' }
+}
 
 @Serializable
 internal data class DeviceBody(val uuid: String, val platform: String, val label: String, @SerialName("app_version") val appVersion: String)

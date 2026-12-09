@@ -33,6 +33,66 @@ class DesktopLocalDatabaseTest {
     }
 
     @Test
+    fun everyAccountHasItsOwnDatabaseAndNoOneSeesAnothersData() = runBlocking {
+        val database = open("opticbubbles.db")
+        database.repository.addSubject("Made before anyone signed in")
+
+        database.useAccount("S1-U1")
+        assertEquals(emptyList(), database.repository.subjects().first().map { it.name }, "a signed-in account starts with nothing of the unsigned data")
+        database.repository.addSubject("Ana's subject")
+
+        database.useAccount("S1-U2")
+        assertEquals(emptyList(), database.repository.subjects().first().map { it.name }, "a second account sees nothing of the first")
+        database.repository.addSubject("Ben's subject")
+
+        database.useAccount("S1-U1")
+        assertEquals(listOf("Ana's subject"), database.repository.subjects().first().map { it.name }, "coming back finds the account's own data")
+        database.useAccount(null)
+        assertEquals(listOf("Made before anyone signed in"), database.repository.subjects().first().map { it.name }, "and the unsigned data is untouched")
+        assertEquals(setOf("opticbubbles.db"), folder.listFiles()!!.map { it.name }.filter { it.endsWith(".db") }.toSet())
+        assertEquals(setOf("S1-U1.db", "S1-U2.db"), File(folder, "accounts").listFiles()!!.map { it.name }.filter { it.endsWith(".db") }.toSet(), "the accounts' files are kept apart")
+    }
+
+    @Test
+    fun startingTheAppAgainNeverDeletesAnAccountsDatabase() = runBlocking {
+        val first = open("opticbubbles.db")
+        first.useAccount("S1-U1")
+        first.repository.addSubject("Ana's subject")
+
+        // The next start opens the unsigned database first, which tidies its own old copies, then the account's.
+        val second = open("opticbubbles.db")
+        second.useAccount("S1-U1")
+        assertEquals(listOf("Ana's subject"), second.repository.subjects().first().map { it.name })
+    }
+
+    @Test
+    fun anAccountCanBeRestoredFromABackupWithoutTouchingTheOthers() = runBlocking {
+        val database = open("opticbubbles.db")
+        database.useAccount("S1-U1")
+        database.repository.addSubject("Original")
+        val backup = File(folder, "backup.db")
+        database.backupTo(backup)
+        database.repository.addSubject("Added later")
+        database.useAccount("S1-U2")
+        database.repository.addSubject("Someone else's")
+
+        database.useAccount("S1-U1")
+        assertTrue(database.restoreFrom(backup, File(folder, "safety.db")) is RestoreResult.Restored)
+        assertEquals(listOf("Original"), database.repository.subjects().first().map { it.name })
+        database.useAccount("S1-U2")
+        assertEquals(listOf("Someone else's"), database.repository.subjects().first().map { it.name })
+    }
+
+    @Test
+    fun choosingTheAccountThatIsAlreadyOpenChangesNothing() = runBlocking {
+        val database = open("opticbubbles.db")
+        database.useAccount("S1-U1")
+        val repository = database.repository
+        database.useAccount("S1-U1")
+        assertTrue(repository === database.repository)
+    }
+
+    @Test
     fun deletingASubjectCascadesEvenWhenDeletedFromAnotherThread() = runBlocking {
         val database = open("b.db")
         val subject = database.repository.addSubject("Science")

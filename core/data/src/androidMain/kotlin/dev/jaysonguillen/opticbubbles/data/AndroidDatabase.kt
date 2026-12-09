@@ -10,7 +10,13 @@ import java.io.File
  * The app's database on this phone. It can write a copy of everything out ([backupTo]) and replace everything with a
  * backup ([restoreFrom]); after a restore, use the new [repository] and drop the old one.
  */
-class LocalDatabase(private val context: Context, private val name: String = "opticbubbles.db") {
+class LocalDatabase(private val context: Context, private val baseName: String = "opticbubbles.db") {
+    private var name: String = baseName
+
+    /** Whose data is open: null before anyone signs in, otherwise the account's database key. */
+    var account: String? = null
+        private set
+
     private var driver: AndroidSqliteDriver = open()
     var repository: Repository = Repository(openDatabase(driver), now = System::currentTimeMillis)
         private set
@@ -55,6 +61,18 @@ class LocalDatabase(private val context: Context, private val name: String = "op
             reopen()
             RestoreResult.Rejected("That file couldn't be opened, so nothing was changed.")
         }
+    }
+
+    /**
+     * Switches to [accountKey]'s own database (made on first use), or back to the one used before anyone signs in when it is null, so what one
+     * person has on this phone is never shown to another. The previous database is closed.
+     */
+    fun useAccount(accountKey: String?) {
+        if (accountKey == account) return
+        driver.close()
+        account = accountKey
+        name = if (accountKey == null) baseName else baseName.removeSuffix(".db") + "-$accountKey.db"
+        reopen()
     }
 
     private fun reopen() {

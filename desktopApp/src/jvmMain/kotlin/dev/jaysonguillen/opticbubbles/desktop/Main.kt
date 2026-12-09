@@ -10,6 +10,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import dev.jaysonguillen.opticbubbles.ui.LocalSignInPrefill
 import dev.jaysonguillen.opticbubbles.ui.SignInPrefill
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -44,6 +45,7 @@ import dev.jaysonguillen.opticbubbles.network.DeviceInfo
 import dev.jaysonguillen.opticbubbles.network.FileSecretStorage
 import dev.jaysonguillen.opticbubbles.network.SecureSessionStore
 import dev.jaysonguillen.opticbubbles.network.SessionManager
+import dev.jaysonguillen.opticbubbles.network.SessionState
 import dev.jaysonguillen.opticbubbles.network.defaultHttpEngine
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -94,6 +96,10 @@ fun main() = application {
             SessionManager(defaultHttpEngine(), SecureSessionStore(FileSecretStorage(FileSecretStorage.defaultFile())), DeviceInfo("desktop", System.getProperty("os.name") ?: "Desktop", "1.0"))
         }
         LaunchedEffect(Unit) { session.restore() }
+        // Each account has its own database on this computer, opened as soon as someone signs in (before anything is shown from it).
+        val sessionState by session.state.collectAsState()
+        val accountKey = (sessionState as? SessionState.SignedIn)?.account?.databaseKey()
+        val activeAccount = remember(accountKey) { database.useAccount(accountKey); accountKey }
 
         if (restoring) {
             OpticTheme {
@@ -105,7 +111,7 @@ fun main() = application {
                 }
             }
         } else {
-            key(generation) {
+            key(generation, activeAccount) {
                 CompositionLocalProvider(LocalScanFromFiles provides true, LocalSignInPrefill provides remember { SignInPrefill.from(System::getenv) }) {
                 AppKoin(
                     platformModule(
