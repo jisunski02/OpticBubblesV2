@@ -93,13 +93,14 @@ fun SubjectsScreen(
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(message) { if (message != null) { snackbar.showSnackbar(message); onMessageShown() } }
 
+    val structure = allowed(Capabilities.EDIT_STRUCTURE)
     val listState = rememberLazyListState()
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(snackbar) },
         floatingActionButton = {
             // With no subjects yet, the empty state has its own "Add your first subject" button, so the corner one would be a second copy.
-            if (!subjects.isNullOrEmpty()) PrimaryFab("New subject", Icons.Rounded.Add, true) { adding = true }
+            if (!subjects.isNullOrEmpty() && structure) PrimaryFab("New subject", Icons.Rounded.Add, true) { adding = true }
         },
     ) { padding ->
         val list = subjects
@@ -186,10 +187,11 @@ fun SubjectsScreen(
                 list.isEmpty() -> item {
                     EmptyState(
                         Icons.Rounded.School,
-                        "Start with a subject",
-                        "Add a subject like Math or Science. Inside it you add your classes (7-A, 7-B…); each class keeps its own students and scores, and shares the subject's answer keys.",
+                        if (structure) "Start with a subject" else "No subjects yet",
+                        if (structure) "Add a subject like Math or Science. Inside it you add your classes (7-A, 7-B…); each class keeps its own students and scores, and shares the subject's answer keys."
+                        else "Your school hasn't given you any subjects yet. Ask your admin to assign you to a class; it appears here within a minute.",
                         modifier = Modifier.padding(horizontal = 16.dp),
-                        action = { Button(onClick = { adding = true }) { Text("Add your first subject") } },
+                        action = if (structure) ({ Button(onClick = { adding = true }) { Text("Add your first subject") } }) else null,
                     )
                 }
                 else -> {
@@ -237,7 +239,7 @@ private fun SubjectCard(subject: SubjectSummary, onOpen: () -> Unit, onRename: (
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            RowMenu(onRename = onRename, onDelete = onDelete)
+            RowMenu(onRename = onRename, onDelete = onDelete, editable = allowed(Capabilities.EDIT_STRUCTURE))
         }
     }
 }

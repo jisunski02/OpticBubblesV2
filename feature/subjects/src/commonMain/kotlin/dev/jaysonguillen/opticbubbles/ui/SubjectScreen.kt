@@ -129,7 +129,7 @@ fun SubjectScreen(
         snackbarHost = { SnackbarHost(snackbar) },
         floatingActionButton = {
             when (tab) {
-                0 -> PrimaryFab("Add class", Icons.Rounded.Add) { addingClass = true }
+                0 -> if (allowed(Capabilities.EDIT_STRUCTURE)) PrimaryFab("Add class", Icons.Rounded.Add) { addingClass = true }
                 else -> if (allowed(Capabilities.MANAGE_KEYS)) PrimaryFab("New answer key", Icons.Rounded.Add) { onEditKey(null) }
             }
         },
@@ -154,7 +154,8 @@ fun SubjectScreen(
                         if (classes.isEmpty()) item {
                             EmptyState(
                                 Icons.Rounded.Groups, "No classes yet",
-                                "Add a class like 7-A or Section 2. Each class keeps its own students and scores, and shares this subject's answer keys.",
+                                if (allowed(Capabilities.EDIT_STRUCTURE)) "Add a class like 7-A or Section 2. Each class keeps its own students and scores, and shares this subject's answer keys."
+                                else "Your admin adds classes to this subject and assigns you to them; they appear here within a minute.",
                             )
                         }
                         itemsIndexed(classes, key = { _, c -> c.id }) { _, c ->
@@ -240,7 +241,7 @@ private fun ClassRow(c: ClassSummary, onOpen: () -> Unit, onRename: () -> Unit, 
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            RowMenu(onRename = onRename, onDelete = onDelete)
+            RowMenu(onRename = onRename, onDelete = onDelete, editable = allowed(Capabilities.EDIT_STRUCTURE))
         }
     }
 }
@@ -262,7 +263,7 @@ private fun KeyRow(key: AnswerKey, onEdit: () -> Unit, onPreview: () -> Unit, on
                     if (key.isComplete) GoodPill("Ready", Icons.Rounded.CheckCircle) else WarnPill("Incomplete", Icons.Rounded.Warning)
                 }
             }
-            RowMenu(onPreview = onPreview, onDelete = onDelete)
+            RowMenu(onPreview = onPreview, onDelete = onDelete, editable = allowed(Capabilities.EDIT_STRUCTURE))
         }
     }
 }

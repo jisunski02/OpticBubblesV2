@@ -67,7 +67,13 @@ import dev.jaysonguillen.opticbubbles.data.SubjectSummary
 
 /** The ⋮ button on a row, with Rename and Delete. */
 @Composable
-fun RowMenu(onRename: (() -> Unit)? = null, onPreview: (() -> Unit)? = null, onDelete: () -> Unit, tint: androidx.compose.ui.graphics.Color = androidx.compose.ui.graphics.Color.Unspecified) {
+fun RowMenu(
+    onRename: (() -> Unit)? = null, onPreview: (() -> Unit)? = null, onDelete: () -> Unit,
+    tint: androidx.compose.ui.graphics.Color = androidx.compose.ui.graphics.Color.Unspecified,
+    /** False hides Rename and Delete (the row belongs to the school's server); the menu disappears if nothing else is in it. */
+    editable: Boolean = true,
+) {
+    if (!editable && onPreview == null) return
     var open by remember { mutableStateOf(false) }
     Column {
         IconButton(onClick = { open = true }) { Icon(Icons.Rounded.MoreVert, contentDescription = "More", tint = if (tint.isSpecified) tint else LocalContentColor.current) }
@@ -75,10 +81,10 @@ fun RowMenu(onRename: (() -> Unit)? = null, onPreview: (() -> Unit)? = null, onD
             if (onPreview != null) {
                 DropdownMenuItem(text = { Text("Preview sheet") }, leadingIcon = { Icon(Icons.Rounded.Visibility, null) }, onClick = { open = false; onPreview() })
             }
-            if (onRename != null) {
+            if (onRename != null && editable) {
                 DropdownMenuItem(text = { Text("Rename") }, leadingIcon = { Icon(Icons.Rounded.Edit, null) }, onClick = { open = false; onRename() })
             }
-            DropdownMenuItem(
+            if (editable) DropdownMenuItem(
                 text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
                 leadingIcon = { Icon(Icons.Rounded.Delete, null, tint = MaterialTheme.colorScheme.error) },
                 onClick = { open = false; onDelete() },

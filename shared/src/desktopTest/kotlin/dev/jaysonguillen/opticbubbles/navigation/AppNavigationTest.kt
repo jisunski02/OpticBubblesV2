@@ -93,6 +93,29 @@ class AppNavigationTest {
     /** The app only works signed in, so tests that are about the screens start as a teacher whose school allows everything the screens offer. */
     private fun quietSession() = signedInSession(allowed = listOf("manage_students", "manage_keys", "correct_scores", "release_results"))
 
+    /** A signed-in teacher whose school has one subject with one class and two students; the app downloads them by itself, as it does on a real sign-in. */
+    private fun schoolSession(): SessionManager {
+        val login = "{\"access_token\":\"a\",\"refresh_token\":\"r\",\"user\":{\"id\":\"U\",\"name\":\"Mia\",\"email\":\"mia@school.test\",\"role\":\"faculty\"},\"school\":{\"id\":\"S\",\"name\":\"Demo School\"},\"policy\":{\"version\":1,\"status\":\"active\",\"capabilities\":{},\"valid_until\":\"2999-01-01T00:00:00Z\"}}"
+        val answers = mapOf(
+            "/v1/auth/login" to login,
+            "/v1/subjects" to "{\"subjects\":[{\"id\":\"SUB1\",\"name\":\"Mathematics\"}]}",
+            "/v1/school-years" to "{\"school_years\":[{\"id\":\"Y1\",\"label\":\"2026\",\"is_current\":true}]}",
+            "/v1/classes" to "{\"classes\":[{\"id\":\"C1\",\"name\":\"7-Rose\",\"subject\":{\"id\":\"SUB1\"}}]}",
+            "/v1/classes/C1/students" to "{\"students\":[{\"id\":\"ST1\",\"name\":\"Ana Cruz\"},{\"id\":\"ST2\",\"name\":\"Ben Reyes\"}]}",
+            "/v1/subjects/SUB1/keys" to "{\"keys\":[]}",
+        )
+        val session = SessionManager(
+            MockEngine { request ->
+                val body = answers[request.url.encodedPath]
+                if (body == null) respond("{}", HttpStatusCode.NotFound, headersOf(HttpHeaders.ContentType, "application/json"))
+                else respond(body, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
+            },
+            InMemorySessionStore(), DeviceInfo("desktop", "Test", "1"),
+        )
+        kotlinx.coroutines.runBlocking { session.signIn("http://localhost:8080", "demo", "mia@school.test", "x") }
+        return session
+    }
+
     /** A session with no saved sign-in, as on the first run: the app shows its sign-in screen. */
     private fun signedOutSession(): SessionManager {
         val session = SessionManager(MockEngine { respond("", HttpStatusCode.NotFound) }, InMemorySessionStore(), DeviceInfo("desktop", "Test", "1"))
@@ -324,7 +347,7 @@ class AppNavigationTest {
     }
 
     @Test
-    fun aSchoolThatSwitchedOffStudentsAndKeysHidesTheButtonsButScanningStays() = runComposeUiTest {
+    fun aSchoolThatSwitchedOffKeysHidesTheButtonButScanningStays() = runComposeUiTest {
         val subject = database.repository.addSubject("Math")
         database.repository.addClass(subject, "7-Sampaguita")
         showApp(session = signedInSession(allowed = emptyList()))
@@ -340,18 +363,38 @@ class AppNavigationTest {
     }
 
     @Test
-    fun aSchoolThatAllowsStudentsAndKeysShowsTheButtons() = runComposeUiTest {
+    fun aSchoolThatAllowsKeysShowsTheNewKeyButtonButNeverButtonsToMakeSubjectsClassesOrStudents() = runComposeUiTest {
         val subject = database.repository.addSubject("Math")
         database.repository.addClass(subject, "7-Sampaguita")
         showApp(session = signedInSession(allowed = listOf("manage_students", "manage_keys")))
         waitForText("Math")
+        waitForNoDescription("New subject")
         onNodeWithText("Math").performClick()
         waitForText("Answer keys")
+        waitForNoDescription("Add class")
         onNodeWithText("Answer keys").performClick()
         waitForDescription("New answer key")
         onNodeWithText("Classes").performClick()
         onNodeWithText("7-Sampaguita").performClick()
-        waitForDescription("Add student")
+        waitForText("Scores")
+        waitForNoDescription("Add student")
+        waitForNoText("Paste a list")
+        waitForNoText("Copy from…")
+    }
+
+    @Test
+    fun theSchoolsClassesAppearOnTheirOwnAfterSigningInWithNothingPressed() = runComposeUiTest {
+        showApp(session = schoolSession())
+        waitForText("My subjects")
+        waitForText("Mathematics")
+        waitForNoDescription("New subject")
+        onNodeWithText("Mathematics").performClick()
+        waitForText("7-Rose")
+        waitForNoDescription("Add class")
+        onNodeWithText("7-Rose").performClick()
+        waitForText("Ana Cruz")
+        waitForText("Ben Reyes")
+        waitForNoDescription("Add student")
     }
 
     @Test

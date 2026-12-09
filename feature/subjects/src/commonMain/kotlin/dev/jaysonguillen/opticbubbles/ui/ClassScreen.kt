@@ -170,6 +170,8 @@ fun ClassScreen(
         val rows = results.filter { it.keyId == keyId }
         transfer.shareText(ScoreCsv.fileName("$subjectName $className", rows.first().keyName), "text/csv", ScoreCsv.build(rows))
     }
+    // Board examinees are the teacher's own list; the students of a school class belong to the school's server.
+    val mayEditRoster = board || allowed(Capabilities.EDIT_STRUCTURE)
     val snackbar = remember { SnackbarHostState() }
     // One scroll position per tab, so each tab is where it was left; the button shrinks while the list scrolls down.
     val listStates = List(2) { rememberLazyListState() }
@@ -217,7 +219,7 @@ fun ClassScreen(
         floatingActionButton = {
             when (tab) {
                 // Board examinees are the teacher's own list; a school can only limit adding to a class roster.
-                0 -> if (board || allowed(Capabilities.MANAGE_STUDENTS)) PrimaryFab(if (board) "Add examinee" else "Add student", Icons.Rounded.PersonAdd, fabExpanded) { addingStudent = true }
+                0 -> if (board || (allowed(Capabilities.MANAGE_STUDENTS) && mayEditRoster)) PrimaryFab(if (board) "Add examinee" else "Add student", Icons.Rounded.PersonAdd, fabExpanded) { addingStudent = true }
                 else -> PrimaryFab("Scan sheets", scanIcon(), fabExpanded, enabled = canScan) {
                     if (canScan) onScan() else scope.launch { snackbar.currentSnackbarData?.dismiss(); snackbar.showSnackbar(scanBlockedReason) }
                 }
@@ -243,7 +245,7 @@ fun ClassScreen(
             ) {
                 when (t) {
                     0 -> {
-                        item {
+                        if (mayEditRoster) item {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedButton(onClick = { pasting = true }, modifier = Modifier.weight(1f)) {
                                     Icon(Icons.Rounded.ContentPaste, null, Modifier.size(18.dp))
@@ -279,7 +281,8 @@ fun ClassScreen(
                         if (students.isEmpty()) item {
                             EmptyState(
                                 Icons.Rounded.Groups, "No students yet",
-                                "Add the students in this class so each scanned sheet is saved under the right name.",
+                                if (mayEditRoster) "Add the students in this class so each scanned sheet is saved under the right name."
+                                else "Your admin adds the students of this class; they appear here within a minute.",
                             )
                         }
                         if (students.isNotEmpty() && shownStudents.isEmpty()) item {
@@ -290,6 +293,7 @@ fun ClassScreen(
                             StudentRow(
                                 s, mine,
                                 onOpen = { onOpenStudent(s) },
+                                editable = mayEditRoster,
                                 onRename = { renaming = s },
                                 onDelete = {
                                     deferDelete("student ${s.id}", "${s.name} deleted", { hiddenStudents += s.id }, { hiddenStudents -= s.id }) { repo.deleteStudent(s.id) }
@@ -387,7 +391,7 @@ fun ClassScreen(
 }
 
 @Composable
-private fun StudentRow(student: Student, scans: List<ScanResult>, onOpen: () -> Unit, onRename: () -> Unit, onDelete: () -> Unit, modifier: Modifier) {
+private fun StudentRow(student: Student, scans: List<ScanResult>, onOpen: () -> Unit, onRename: () -> Unit, onDelete: () -> Unit, modifier: Modifier, editable: Boolean = true) {
     AppCard(modifier.fillMaxWidth(), onClick = onOpen) {
         Row(Modifier.padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             Avatar(student.name)
@@ -401,7 +405,7 @@ private fun StudentRow(student: Student, scans: List<ScanResult>, onOpen: () -> 
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
-            RowMenu(onRename = onRename, onDelete = onDelete)
+            RowMenu(onRename = onRename, onDelete = onDelete, editable = editable)
         }
     }
 }

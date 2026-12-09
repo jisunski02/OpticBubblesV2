@@ -11,6 +11,12 @@ object Capabilities {
     const val CORRECT_SCORES = "correct_scores"
     const val RELEASE_RESULTS = "release_results"
     const val SHOW_MARKED_SHEETS = "show_marked_sheets"
+
+    /**
+     * Creating, renaming and deleting subjects, classes and students. Not a school setting: for a signed-in person these belong to the school's server
+     * (an admin sets them up under School tools), so the app never offers them. Board exams, which stay on the device, are not affected.
+     */
+    const val EDIT_STRUCTURE = "edit_structure"
 }
 
 /** Whether the person using the app may do something. Screens ask this to decide what to show, and never know about sign-in. */

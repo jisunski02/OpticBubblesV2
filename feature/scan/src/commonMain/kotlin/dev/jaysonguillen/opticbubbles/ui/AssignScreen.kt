@@ -258,6 +258,8 @@ fun StudentPickerDialog(
     val q = query.trim()
     val shown = students.filter { q.isEmpty() || it.name.contains(q, ignoreCase = true) }.sortedBy { it.id in existing }
     val exact = students.any { it.name.equals(q, ignoreCase = true) }
+    // A signed-in person picks from the school's students; new ones are added by an admin.
+    val mayAddNew = allowed(Capabilities.EDIT_STRUCTURE)
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(dismissOnClickOutside = dismissOnClickOutside)) {
         Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerLowest) {
@@ -269,11 +271,11 @@ fun StudentPickerDialog(
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
                     shape = MaterialTheme.shapes.medium,
-                    label = { Text("Search, or type a new name") },
+                    label = { Text(if (mayAddNew) "Search, or type a new name" else "Search") },
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
                 )
                 LazyColumn(Modifier.heightIn(max = 340.dp)) {
-                    if (q.isNotEmpty() && !exact) item {
+                    if (mayAddNew && q.isNotEmpty() && !exact) item {
                         Row(
                             Modifier.fillMaxWidth().clickable { onAddNew(q) }.padding(vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,

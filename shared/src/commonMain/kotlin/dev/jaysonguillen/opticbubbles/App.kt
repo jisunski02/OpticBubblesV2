@@ -59,6 +59,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flow
 import dev.jaysonguillen.opticbubbles.ui.ScanUploader
+import dev.jaysonguillen.opticbubbles.ui.KeyPublisher
+import dev.jaysonguillen.opticbubbles.ui.SchoolDownload
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import kotlin.time.Clock
 import dev.jaysonguillen.opticbubbles.ui.AccountScreen
 import dev.jaysonguillen.opticbubbles.navigation.KeyApprovalsRoute
@@ -157,6 +161,7 @@ fun App(
     val transfer = appInject<DataTransfer>()
     val session = appInject<SessionManager>()
     val sessionState by session.state.collectAsState()
+    val appScope = rememberCoroutineScope()
     val restored by session.restored.collectAsState()
     val now by produceState(Clock.System.now()) { while (true) { delay(60_000); value = Clock.System.now() } }
     val access = remember(sessionState, now) { sessionState.access(now) }
@@ -181,6 +186,15 @@ fun App(
         val everyMinute = flow { while (true) { emit(Unit); delay(60_000) } }
         combine(repo.uploadCounts(), everyMinute) { counts, _ -> counts }.collect { counts ->
             if (counts.waiting > 0) ScanUploader(session, repo).run()
+        }
+    }
+    // The school's classes, students and answer keys come down on their own: right after signing in, and again every minute, so what an admin changes
+    // shows up without anyone pressing anything. A failure (no connection) just waits for the next minute.
+    LaunchedEffect(sending, repo) {
+        if (!sending) return@LaunchedEffect
+        while (true) {
+            try { SchoolDownload(session, repo).run() } catch (cancelled: CancellationException) { throw cancelled } catch (offline: Exception) { }
+            delay(60_000)
         }
     }
     val passingMark by remember { repo.passingMark() }.collectAsState(DEFAULT_PASSING_MARK)
@@ -360,10 +374,16 @@ fun App(
                     }
                     composable<KeyEditorRoute> { entry ->
                         val route = entry.toRoute<KeyEditorRoute>()
+                        // The school's server owns its answer keys: one that came from it (or was sent to it) is only looked at here, and a new one is sent on saving.
+                        val schoolKey = route.keyId != null && !route.board && repo.isSchoolKey(route.keyId)
                         KeyEditorScreen(
                             repo, route.subjectId, route.keyId, exporter, board = route.board,
                             onPreview = { spec, name -> push(SheetPreviewRoute(spec.questions, spec.choices, name)) },
                             onClose = ::pop,
+                            lockedReason = if (schoolKey) "This answer key belongs to your school, so it can't be changed here." else null,
+                            onSaved = { savedKey, _ ->
+                                if (!route.board) appScope.launch { message = KeyPublisher(session, repo).publish(savedKey) }
+                            },
                         )
                     }
                     composable<SheetPreviewRoute> { entry ->

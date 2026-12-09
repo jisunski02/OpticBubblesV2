@@ -398,3 +398,9 @@ UPDATE scanUpload SET error = ? WHERE resultId = ?;
 
 clearUploadErrors:
 UPDATE scanUpload SET error = NULL;
+
+selectRemoteOfSubject:
+SELECT remoteId FROM remoteSubject WHERE subjectId = ?;
+
+selectIsSchoolKey:
+SELECT COUNT(*) FROM remoteKey WHERE keyId = ?;
