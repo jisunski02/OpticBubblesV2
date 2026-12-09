@@ -33,7 +33,7 @@ One app, three kinds of staff, each with their own screens (the school's server 
 | Role | Gets |
 |---|---|
 | **Faculty** | The teaching screens: subjects, classes, scanning, scores, answer keys, and the School account screen (sign in, download classes, upload scans). No school tools. |
-| **Admin** | Everything faculty has, plus **School tools → People**: invite faculty, see who is in the school and who has signed in. |
+| **Admin** | Everything faculty has, plus **School tools**: **People** (invite faculty, see who has signed in), **Answer keys to approve** (look over keys faculty submitted, approve or send back with a reason) and **Student links** (find a student, make their personal link, PIN and QR code, or take it back). |
 | **Superadmin** | Everything an admin has, plus invite admins, switch accounts off or on, sign people out everywhere, and **What each role may do** (switch each role's permissions, and what needs an admin's approval). |
 
 A new person joins from the School account screen with the code emailed to them (**I have an invitation code**). Students don't use the app: they open a link and PIN on the school's web page.

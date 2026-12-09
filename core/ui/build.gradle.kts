@@ -27,6 +27,7 @@ kotlin {
         commonMain.dependencies {
             api(project(":core:sheet"))
             api(project(":core:data"))
+            implementation(libs.qrcode.kotlin)
             api(libs.compose.runtime)
             api(libs.compose.foundation)
             api(libs.compose.material3)

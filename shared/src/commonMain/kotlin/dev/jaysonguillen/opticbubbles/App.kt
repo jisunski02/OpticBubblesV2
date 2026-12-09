@@ -57,6 +57,10 @@ import kotlinx.coroutines.flow.flow
 import dev.jaysonguillen.opticbubbles.ui.ScanUploader
 import kotlin.time.Clock
 import dev.jaysonguillen.opticbubbles.ui.AccountScreen
+import dev.jaysonguillen.opticbubbles.navigation.KeyApprovalsRoute
+import dev.jaysonguillen.opticbubbles.navigation.StudentLinksRoute
+import dev.jaysonguillen.opticbubbles.ui.KeyApprovalsScreen
+import dev.jaysonguillen.opticbubbles.ui.StudentLinksScreen
 import dev.jaysonguillen.opticbubbles.navigation.PeopleRoute
 import dev.jaysonguillen.opticbubbles.navigation.PermissionsRoute
 import dev.jaysonguillen.opticbubbles.navigation.SchoolRoute
@@ -223,10 +227,17 @@ fun App(
                     composable<SchoolRoute> {
                         val role = schoolRole ?: ""
                         SchoolHubScreen(role, (sessionState as? SessionState.SignedIn)?.account?.school?.name ?: "School", onOpen = { area ->
-                            push(if (area == SchoolArea.People) PeopleRoute else PermissionsRoute)
+                            push(when (area) {
+                                SchoolArea.People -> PeopleRoute
+                                SchoolArea.Keys -> KeyApprovalsRoute
+                                SchoolArea.StudentLinks -> StudentLinksRoute
+                                SchoolArea.Permissions -> PermissionsRoute
+                            })
                         }, onBack = ::pop)
                     }
                     composable<PeopleRoute> { PeopleScreen(schoolApi, schoolRole ?: "", onBack = ::pop) }
+                    composable<KeyApprovalsRoute> { KeyApprovalsScreen(schoolApi, onBack = ::pop) }
+                    composable<StudentLinksRoute> { StudentLinksScreen(schoolApi, onBack = ::pop) }
                     composable<PermissionsRoute> { PermissionsScreen(schoolApi, onBack = ::pop) }
                     composable<AccountRoute> { AccountScreen(session, repo, onBack = ::pop) }
                     composable<SheetSettingsRoute> { SheetSettingsScreen(repo, onBack = ::pop) }
