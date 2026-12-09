@@ -84,6 +84,10 @@ Branch prefixes (short, kebab-case, e.g. `bugfix/faint-pencil-item-20`): `featur
 
 When a change alters the architecture, the build/test commands, the scan flow, or user-facing behavior described here, update this file in the same task. That includes UI changes that add, remove or reroute a screen or a flow (e.g. a new `Screen` in `App.kt`, a new scan mode or review step), but not cosmetic ones like colors, spacing or copy. If the module layout, platform seams or scan flow change, also update `docs/architecture.svg` / `docs/scan-flow.svg`. Skip it for changes that don't affect what's written here.
 
+## The end-to-end journey
+
+`EndToEndJourneyTest` (`:shared` desktopTest) drives the real `App` through a school day against a real running server: the superadmin looks over the school, the admin approves a teacher's key, releases results and makes a student's link, and the teacher downloads her classes and scans a sheet that goes up. It takes a screenshot at every step. It does nothing unless `OPTICBUBBLES_E2E=1`, and it needs the PHP server on `OPTICBUBBLES_SERVER` (default `http://localhost:8080`), the demo school seeded (`php bin/seed-demo.php`) with a plain admin `demo-school-admin@example.test`, and a key the teacher has submitted for approval whose name is in `OPTICBUBBLES_E2E_KEY` (each run approves it, so make a new one per run). Screenshots go to `OPTICBUBBLES_E2E_OUT`. It found a real crash (the Activity log) that no other test had opened, so run it after changing the school screens. It runs inside the Compose test harness, so it sees what the app draws but not the real window frame, and it can't type into OS windows.
+
 ## Notes
 
 - `test-sheets/` and `sheets/` hold sample PDFs/PNGs for manual scan testing; `test-sheets/README.md` documents the partial-shading sheet, its answer key (`BCADBCADBCABAADAAAAB`) and the expected 2/20 score. Item 20 (very faint pencil) is a known unread gap.
