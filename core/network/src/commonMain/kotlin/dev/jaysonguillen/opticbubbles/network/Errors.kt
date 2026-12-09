@@ -11,3 +11,17 @@ class NetworkException(override val cause: Throwable? = null) : Exception("Could
 
 /** The server address wasn't something a request can be made to. */
 class InvalidServerAddress(override val message: String) : Exception(message)
+
+/** What to tell the person when signing in fails. Never says which of school, email or password was wrong. */
+fun signInProblem(failure: Throwable): String = when (failure) {
+    is InvalidServerAddress -> failure.message ?: "That server address doesn't look right."
+    is NetworkException -> failure.message ?: "Couldn't reach the server."
+    is ApiException -> when {
+        failure.code == "invalid_credentials" -> "That school, email or password isn't right."
+        failure.isTooManyAttempts -> "Too many tries. Wait a few minutes and try again."
+        failure.isAccountProblem -> "This account can't be used right now. Contact your school administrator."
+        failure.status >= 500 -> "The server had a problem. Try again in a moment."
+        else -> failure.message
+    }
+    else -> "Something went wrong. Try again."
+}

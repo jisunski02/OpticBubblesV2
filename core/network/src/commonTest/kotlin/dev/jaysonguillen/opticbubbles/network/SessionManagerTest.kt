@@ -209,6 +209,25 @@ class SessionManagerTest {
     }
 
     @Test
+    fun joiningWithAnInvitationCodeSendsItWithoutAnySignIn() = runTest {
+        val session = manager { json(HttpStatusCode.OK, "{}") }
+        session.acceptInvitation(" http://localhost:8080/ ", " CODE ", " New Teacher ", "a-good-password")
+
+        val request = requests.single()
+        assertEquals("http://localhost:8080/v1/invitations/accept", request.url.toString())
+        assertNull(request.headers[HttpHeaders.Authorization], "nobody is signed in yet")
+        assertTrue(request.body.toString().isNotEmpty())
+        assertIs<SessionState.SignedOut>(session.state.value)
+    }
+
+    @Test
+    fun aWrongOrUsedInvitationCodeIsRefusedWithTheServersReason() = runTest {
+        val session = manager { json(HttpStatusCode.UnprocessableEntity, error(HttpStatusCode.UnprocessableEntity, "invalid_token")) }
+        val failure = assertFailsWith<ApiException> { session.acceptInvitation("http://localhost:8080", "bad", "N", "a-good-password") }
+        assertEquals("invalid_token", failure.code)
+    }
+
+    @Test
     fun theDeviceIdIsMadeOnceAndKept() = runTest {
         val secrets = mutableMapOf<String, String>()
         val storage = object : SecretStorage {

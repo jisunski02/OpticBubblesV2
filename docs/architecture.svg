@@ -13,25 +13,27 @@
   <!-- features -->
   <rect x="30" y="126" width="700" height="96" rx="10" fill="#f5f3ff" stroke="#8b5cf6" stroke-width="1.5"/>
   <text x="46" y="146" font-weight="bold" fill="#5b21b6">feature modules (screens)</text>
-  <!--F-->
-  <rect x="42" y="156" width="107" height="54" rx="6" fill="#fff" stroke="#a78bfa"/>
-  <text x="95" y="178" text-anchor="middle" font-weight="bold" font-size="12" fill="#1e293b">:feature:subjects</text>
-  <text x="95" y="196" text-anchor="middle" fill="#475569" font-size="10">subjects, classes, students</text>
-  <rect x="155" y="156" width="107" height="54" rx="6" fill="#fff" stroke="#a78bfa"/>
-  <text x="208" y="178" text-anchor="middle" font-weight="bold" font-size="12" fill="#1e293b">:feature:board</text>
-  <text x="208" y="196" text-anchor="middle" fill="#475569" font-size="10">board exams, presets</text>
-  <rect x="268" y="156" width="107" height="54" rx="6" fill="#fff" stroke="#a78bfa"/>
-  <text x="321" y="178" text-anchor="middle" font-weight="bold" font-size="12" fill="#1e293b">:feature:scan</text>
-  <text x="321" y="196" text-anchor="middle" fill="#475569" font-size="10">scan, review, assign</text>
-  <rect x="381" y="156" width="107" height="54" rx="6" fill="#fff" stroke="#a78bfa"/>
-  <text x="434" y="178" text-anchor="middle" font-weight="bold" font-size="12" fill="#1e293b">:feature:generator</text>
-  <text x="434" y="196" text-anchor="middle" fill="#475569" font-size="10">sheets, answer keys</text>
-  <rect x="494" y="156" width="107" height="54" rx="6" fill="#fff" stroke="#a78bfa"/>
-  <text x="547" y="178" text-anchor="middle" font-weight="bold" font-size="12" fill="#1e293b">:feature:data</text>
-  <text x="547" y="196" text-anchor="middle" fill="#475569" font-size="10">backup and restore</text>
-  <rect x="607" y="156" width="107" height="54" rx="6" fill="#fff" stroke="#a78bfa"/>
-  <text x="660" y="178" text-anchor="middle" font-weight="bold" font-size="12" fill="#1e293b">:feature:account</text>
-  <text x="660" y="196" text-anchor="middle" fill="#475569" font-size="10">sign in to the school</text>
+  <rect x="42" y="156" width="91" height="54" rx="6" fill="#fff" stroke="#a78bfa"/>
+  <text x="87" y="178" text-anchor="middle" font-weight="bold" font-size="10" fill="#1e293b">:feature:subjects</text>
+  <text x="87" y="196" text-anchor="middle" fill="#475569" font-size="9">classes, students</text>
+  <rect x="139" y="156" width="91" height="54" rx="6" fill="#fff" stroke="#a78bfa"/>
+  <text x="184" y="178" text-anchor="middle" font-weight="bold" font-size="10" fill="#1e293b">:feature:board</text>
+  <text x="184" y="196" text-anchor="middle" fill="#475569" font-size="9">board exams</text>
+  <rect x="236" y="156" width="91" height="54" rx="6" fill="#fff" stroke="#a78bfa"/>
+  <text x="281" y="178" text-anchor="middle" font-weight="bold" font-size="10" fill="#1e293b">:feature:scan</text>
+  <text x="281" y="196" text-anchor="middle" fill="#475569" font-size="9">scan, review</text>
+  <rect x="333" y="156" width="91" height="54" rx="6" fill="#fff" stroke="#a78bfa"/>
+  <text x="378" y="178" text-anchor="middle" font-weight="bold" font-size="10" fill="#1e293b">:feature:generator</text>
+  <text x="378" y="196" text-anchor="middle" fill="#475569" font-size="9">sheets, keys</text>
+  <rect x="430" y="156" width="91" height="54" rx="6" fill="#fff" stroke="#a78bfa"/>
+  <text x="475" y="178" text-anchor="middle" font-weight="bold" font-size="10" fill="#1e293b">:feature:data</text>
+  <text x="475" y="196" text-anchor="middle" fill="#475569" font-size="9">backup, restore</text>
+  <rect x="527" y="156" width="91" height="54" rx="6" fill="#fff" stroke="#a78bfa"/>
+  <text x="572" y="178" text-anchor="middle" font-weight="bold" font-size="10" fill="#1e293b">:feature:account</text>
+  <text x="572" y="196" text-anchor="middle" fill="#475569" font-size="9">sign-in, sync</text>
+  <rect x="624" y="156" width="91" height="54" rx="6" fill="#fff" stroke="#a78bfa"/>
+  <text x="669" y="178" text-anchor="middle" font-weight="bold" font-size="10" fill="#1e293b">:feature:school</text>
+  <text x="669" y="196" text-anchor="middle" fill="#475569" font-size="9">people, permissions</text>
 
   <!-- core -->
   <rect x="30" y="250" width="700" height="96" rx="10" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.5"/>

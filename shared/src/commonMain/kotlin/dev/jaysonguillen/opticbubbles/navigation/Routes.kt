@@ -10,6 +10,9 @@ import kotlinx.serialization.Serializable
 @Serializable internal data object GeneratorRoute
 @Serializable internal data object DataRoute
 @Serializable internal data object AccountRoute
+@Serializable internal data object SchoolRoute
+@Serializable internal data object PeopleRoute
+@Serializable internal data object PermissionsRoute
 @Serializable internal data object SheetSettingsRoute
 @Serializable internal data object BoardExamsRoute
 @Serializable internal data object BoardSetupRoute

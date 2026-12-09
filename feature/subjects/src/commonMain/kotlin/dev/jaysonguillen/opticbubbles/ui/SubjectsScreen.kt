@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.CloudUpload
@@ -73,6 +74,8 @@ fun SubjectsScreen(
     onGenerator: () -> Unit,
     onData: () -> Unit,
     onAccount: () -> Unit = {},
+    /** Set for the roles that run the school (admin, superadmin); null hides the button. */
+    onSchool: (() -> Unit)? = null,
     onSheetSettings: () -> Unit,
     onBoardExams: () -> Unit,
     /** True when it has been a long time since the last backup. */
@@ -119,6 +122,7 @@ fun SubjectsScreen(
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("OpticBubbles", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = Color.White.copy(alpha = 0.8f))
+                        if (onSchool != null) IconButton(onClick = onSchool) { Icon(Icons.Rounded.Groups, contentDescription = "School tools", tint = Color.White) }
                         IconButton(onClick = onAccount) { Icon(Icons.Rounded.AccountCircle, contentDescription = "School account", tint = Color.White) }
                         IconButton(onClick = onSheetSettings) { Icon(Icons.Rounded.Tune, contentDescription = "Sheet settings", tint = Color.White) }
                         IconButton(onClick = onData) { Icon(Icons.Rounded.CloudUpload, contentDescription = "Backup and restore", tint = Color.White) }

@@ -87,6 +87,15 @@ class SessionManager(
         adopt(base, body.school, reply)
     }
 
+    /**
+     * Joins a school with the code that was emailed (nobody is signed in yet), setting the person's name and password. Afterwards they sign in as usual.
+     * @throws ApiException when the code is wrong, used or expired @throws NetworkException when the server can't be reached
+     */
+    suspend fun acceptInvitation(serverUrl: String, code: String, name: String, password: String) {
+        val base = normalise(serverUrl)
+        send(HttpMethod.Post, base + "/v1/invitations/accept", json.encodeToString(AcceptBody.serializer(), AcceptBody(code.trim(), name.trim(), password)), token = null)
+    }
+
     /** Signs out here whatever happens: the server is told if it can be reached, but being offline never keeps someone signed in. */
     suspend fun signOut() {
         val current = mutableState.value as? SessionState.SignedIn
