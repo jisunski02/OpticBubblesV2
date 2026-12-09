@@ -40,8 +40,8 @@ class SchoolApiTest {
 
     @Test
     fun eachRoleGetsItsOwnToolsAndFacultyGetsNone() {
-        assertEquals(listOf(SchoolArea.People, SchoolArea.Permissions), schoolAreasFor("superadmin"))
-        assertEquals(listOf(SchoolArea.People), schoolAreasFor("admin"))
+        assertEquals(listOf(SchoolArea.People, SchoolArea.Keys, SchoolArea.StudentLinks, SchoolArea.Permissions), schoolAreasFor("superadmin"))
+        assertEquals(listOf(SchoolArea.People, SchoolArea.Keys, SchoolArea.StudentLinks), schoolAreasFor("admin"))
         assertEquals(emptyList(), schoolAreasFor("faculty"))
         assertEquals(emptyList(), schoolAreasFor("student"))
     }
@@ -96,6 +96,64 @@ class SchoolApiTest {
         assertEquals("{}", bodyOf(seen[1]), "a blank reason is not sent")
         assertEquals("/v1/users/U1/enable", seen[2].url.encodedPath)
         assertEquals("/v1/users/U1/sign-out", seen[3].url.encodedPath)
+    }
+
+    @Test
+    fun keysWaitingAreCollectedFromEverySubjectAndLookedAtThenApprovedOrSentBack() = runTest {
+        answers["GET /v1/subjects"] = """{"subjects":[{"id":"S1","name":"Math"},{"id":"S2","name":"Science"}]}"""
+        answers["GET /v1/subjects/S1/keys"] = """{"keys":[{"id":"K1","name":"Quiz 1","subject":{"id":"S1","name":"Math"},"questions":20,"choices":4,"created_by":"Mia"}]}"""
+        answers["GET /v1/subjects/S2/keys"] = """{"keys":[]}"""
+        answers["GET /v1/keys/K1"] = """{"id":"K1","answers":"ABCDABCDABCDABCDABCD","also_accept":[]}"""
+        val school = api()
+
+        val waiting = school.keysWaitingForApproval()
+        assertEquals(listOf("K1"), waiting.map { it.id })
+        assertEquals("Math · 20 items, 4 choices · by Mia", keySummary(waiting.single()))
+        assertTrue(seen.filter { it.url.encodedPath.endsWith("/keys") }.all { it.url.encodedQuery == "status=pending" }, "only the pending ones are asked for")
+        assertEquals("ABCDABCDABCDABCDABCD", school.keyAnswers("K1").answers)
+        school.approveKey("K1")
+        school.sendKeyBack("K1", "  item 7 is wrong ")
+        assertEquals("/v1/keys/K1/approve", seen[seen.size - 2].url.encodedPath)
+        assertEquals("/v1/keys/K1/reject", seen.last().url.encodedPath)
+        assertEquals("""{"reason":"item 7 is wrong"}""", bodyOf(seen.last()))
+    }
+
+    @Test
+    fun answersAreShownInGroupsOfTen() {
+        assertEquals(listOf("1-10: ABCDABCDAB", "11-20: CDABCDABCD", "21-23: ABC"), answerRows("ABCDABCDABCDABCDABCDABC"))
+        assertEquals(emptyList(), answerRows(""))
+    }
+
+    @Test
+    fun searchingStudentsIsEncodedAndAskedForAtMostFifty() = runTest {
+        answers["GET /v1/students"] = """{"students":[{"id":"ST1","name":"Ana Cruz","student_no":"2026-001","archived":false}]}"""
+        val school = api()
+        assertEquals("Ana Cruz", school.students(" Ana & Cruz é ").single().name)
+        assertEquals("limit=50&search=Ana%20%26%20Cruz%20%C3%A9", seen.last().url.encodedQuery)
+        school.students("")
+        assertEquals("limit=50", seen.last().url.encodedQuery)
+    }
+
+    @Test
+    fun aStudentLinkIsMadeCheckedAndTakenBackThroughItsOwnEndpoints() = runTest {
+        answers["GET /v1/students/ST1/access-link"] = """{"active":true,"issued_at":"2026-12-01T00:00:00Z","last_viewed_at":"2026-12-05T08:00:00Z","view_count":3,"locked":false}"""
+        answers["POST /v1/students/ST1/access-link"] = """{"url":"http://localhost:8080/s/abc","pin":"123456","student":"Ana","issued_at":"2026-12-09T00:00:00Z"}"""
+        val school = api()
+        val status = school.linkStatus("ST1")
+        assertEquals("Has a link. Opened 3 times, last on 2026-12-05.", linkStatusLine(status))
+        val issued = school.issueLink("ST1")
+        assertEquals("http://localhost:8080/s/abc" to "123456", issued.url to issued.pin)
+        school.revokeLink("ST1")
+        assertEquals(HttpMethod.Delete, seen.last().method)
+        assertEquals("/v1/students/ST1/access-link", seen.last().url.encodedPath)
+    }
+
+    @Test
+    fun theLinkStatusLineReadsPlainly() {
+        assertEquals("No link yet.", linkStatusLine(LinkStatus()))
+        assertEquals("Has a link. Not opened yet.", linkStatusLine(LinkStatus(active = true)))
+        assertEquals("Has a link. Opened 1 time, last on 2026-12-05.", linkStatusLine(LinkStatus(true, viewCount = 1, lastViewedAt = "2026-12-05T08:00:00Z")))
+        assertTrue(linkStatusLine(LinkStatus(active = true, locked = true)).contains("locked"))
     }
 
     @Test

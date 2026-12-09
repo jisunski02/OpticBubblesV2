@@ -357,6 +357,8 @@ class AppNavigationTest {
         onNodeWithContentDescription("School tools").performClick()
         waitForText("Admin tools")
         waitForText("People")
+        waitForText("Answer keys to approve")
+        waitForText("Student links")
         waitForNoText("What each role may do")
     }
 
@@ -367,6 +369,8 @@ class AppNavigationTest {
         onNodeWithContentDescription("School tools").performClick()
         waitForText("Superadmin tools")
         waitForText("People")
+        waitForText("Answer keys to approve")
+        waitForText("Student links")
         waitForText("What each role may do")
         back()
         waitForText("My subjects")

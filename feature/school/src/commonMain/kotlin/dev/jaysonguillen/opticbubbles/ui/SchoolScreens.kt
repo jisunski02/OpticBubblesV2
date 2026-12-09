@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -49,6 +51,8 @@ fun SchoolHubScreen(role: String, schoolName: String, onOpen: (SchoolArea) -> Un
             for (area in schoolAreasFor(role)) {
                 val (title, text) = when (area) {
                     SchoolArea.People -> "People" to if (canManageAccounts(role)) "Invite admins and faculty, switch accounts off or on, and sign people out." else "Invite faculty and see who is in your school."
+                    SchoolArea.Keys -> "Answer keys to approve" to "Look over the keys faculty have made, then approve them for scoring or send them back."
+                    SchoolArea.StudentLinks -> "Student links" to "Give a student their personal link, PIN and QR code to see their released results on a web page."
                     SchoolArea.Permissions -> "What each role may do" to "Switch what faculty, admins and students are allowed to do, and what needs an admin's approval."
                 }
                 AppCard(Modifier.clickable { onOpen(area) }) {
@@ -245,4 +249,163 @@ private fun change(scope: kotlinx.coroutines.CoroutineScope, api: SchoolApi, rol
             onProblem(schoolProblem(failure))
         }
     }
+}
+
+
+/** Answer keys faculty have submitted. A key can be looked over, approved for scoring, or sent back to its maker with a reason. */
+@Composable
+fun KeyApprovalsScreen(api: SchoolApi, onBack: () -> Unit) {
+    var reload by remember { mutableStateOf(0) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    var looking by remember { mutableStateOf<String?>(null) }
+    var lookedAt by remember { mutableStateOf<KeyAnswers?>(null) }
+    var sendingBack by remember { mutableStateOf<KeyToApprove?>(null) }
+    val scope = rememberCoroutineScope()
+    val waiting by produceState<List<KeyToApprove>?>(null, reload) {
+        value = try { api.keysWaitingForApproval() } catch (cancelled: CancellationException) { throw cancelled } catch (failure: Exception) { problem = schoolProblem(failure); null }
+    }
+    fun act(action: suspend () -> Unit) {
+        scope.launch { try { action(); problem = null; reload++ } catch (cancelled: CancellationException) { throw cancelled } catch (failure: Exception) { problem = schoolProblem(failure) } }
+    }
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = { OpticTopBar("Answer keys to approve", subtitle = "Submitted by faculty", onBack = onBack) },
+    ) { padding ->
+        Column(Modifier.fillMaxSize().padding(top = padding.calculateTopPadding()).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            val keys = waiting
+            if (keys == null && problem == null) Text("Loading…")
+            if (keys != null && keys.isEmpty()) Text("Nothing is waiting for you.", style = MaterialTheme.typography.bodyLarge)
+            for (key in keys.orEmpty()) AppCard {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(key.name, style = MaterialTheme.typography.titleMedium)
+                    Text(keySummary(key), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (looking == key.id) {
+                        val shown = lookedAt
+                        if (shown == null) Text("Loading the answers…") else SelectionContainer {
+                            Column { for (row in answerRows(shown.answers)) Text(row, style = MaterialTheme.typography.bodyMedium) }
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = {
+                            if (looking == key.id) { looking = null; lookedAt = null } else {
+                                looking = key.id; lookedAt = null
+                                scope.launch { try { lookedAt = api.keyAnswers(key.id) } catch (cancelled: CancellationException) { throw cancelled } catch (failure: Exception) { problem = schoolProblem(failure) } }
+                            }
+                        }) { Text(if (looking == key.id) "Hide answers" else "Look at answers") }
+                        Button(onClick = { act { api.approveKey(key.id) } }) { Text("Approve") }
+                        TextButton(onClick = { sendingBack = key }) { Text("Send back") }
+                    }
+                }
+            }
+        }
+    }
+    sendingBack?.let { key ->
+        var reason by remember(key.id) { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { sendingBack = null },
+            title = { Text("Send back \"${key.name}\"?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("It returns to its maker as a draft so they can fix it. Tell them why.", style = MaterialTheme.typography.bodyMedium)
+                    OutlinedTextField(reason, { reason = it }, label = { Text("Reason") }, modifier = Modifier.fillMaxWidth())
+                }
+            },
+            confirmButton = { Button(onClick = { sendingBack = null; act { api.sendKeyBack(key.id, reason) } }, enabled = reason.isNotBlank()) { Text("Send back") } },
+            dismissButton = { TextButton(onClick = { sendingBack = null }) { Text("Cancel") } },
+        )
+    }
+}
+
+fun keySummary(key: KeyToApprove): String = "${key.subject.name} · ${key.questions} items, ${key.choices} choices" + (key.createdBy?.let { " · by $it" } ?: "")
+
+/** Find a student and give them a personal link, PIN and QR code for the web page that shows their released results. */
+@Composable
+fun StudentLinksScreen(api: SchoolApi, onBack: () -> Unit) {
+    var search by remember { mutableStateOf("") }
+    var problem by remember { mutableStateOf<String?>(null) }
+    var picked by remember { mutableStateOf<StudentEntry?>(null) }
+    val students by produceState<List<StudentEntry>?>(null, search) {
+        value = try { api.students(search) } catch (cancelled: CancellationException) { throw cancelled } catch (failure: Exception) { problem = schoolProblem(failure); null }
+    }
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = { OpticTopBar("Student links", subtitle = "Personal link, PIN and QR", onBack = onBack) },
+    ) { padding ->
+        Column(Modifier.fillMaxSize().padding(top = padding.calculateTopPadding()).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            OutlinedTextField(search, { search = it }, label = { Text("Search by name or number") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            val list = students
+            if (list == null && problem == null) Text("Loading…")
+            if (list != null && list.isEmpty()) Text("No student found.")
+            for (student in list.orEmpty().filter { !it.archived }) AppCard(Modifier.clickable { picked = student }) {
+                Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(student.name, style = MaterialTheme.typography.bodyLarge)
+                        student.studentNo?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    }
+                    Text("Link", color = MaterialTheme.colorScheme.primary)
+                }
+            }
+        }
+    }
+    picked?.let { student -> StudentLinkDialog(api, student) { picked = null } }
+}
+
+fun linkStatusLine(status: LinkStatus): String = when {
+    !status.active -> "No link yet."
+    status.locked -> "Has a link, locked for a few minutes after wrong PINs."
+    status.viewCount == 0 -> "Has a link. Not opened yet."
+    else -> "Has a link. Opened ${status.viewCount} ${if (status.viewCount == 1) "time" else "times"}" + (status.lastViewedAt?.let { ", last on ${it.take(10)}" } ?: "") + "."
+}
+
+@Composable
+private fun StudentLinkDialog(api: SchoolApi, student: StudentEntry, onClose: () -> Unit) {
+    var reload by remember { mutableStateOf(0) }
+    var issued by remember { mutableStateOf<IssuedLink?>(null) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    var working by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val status by produceState<LinkStatus?>(null, reload) {
+        value = try { api.linkStatus(student.id) } catch (cancelled: CancellationException) { throw cancelled } catch (failure: Exception) { problem = schoolProblem(failure); null }
+    }
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(student.name) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.verticalScroll(rememberScrollState())) {
+                problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                val link = issued
+                if (link != null) {
+                    Text("Give the student this now. It isn't shown again.", style = MaterialTheme.typography.bodyMedium)
+                    QrCode(link.url, Modifier.align(Alignment.CenterHorizontally))
+                    SelectionContainer { Text(link.url, style = MaterialTheme.typography.bodySmall) }
+                    HorizontalDivider()
+                    Text("PIN", style = MaterialTheme.typography.labelMedium)
+                    SelectionContainer { Text(link.pin, style = MaterialTheme.typography.headlineMedium) }
+                } else {
+                    Text(status?.let(::linkStatusLine) ?: "Checking…", style = MaterialTheme.typography.bodyMedium)
+                    Text("Making a new link ends the old one at once.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        },
+        confirmButton = {
+            if (issued == null) Button(
+                onClick = {
+                    working = true
+                    scope.launch { try { issued = api.issueLink(student.id); problem = null } catch (cancelled: CancellationException) { throw cancelled } catch (failure: Exception) { problem = schoolProblem(failure) } finally { working = false } }
+                },
+                enabled = !working && status != null,
+            ) { Text(if (status?.active == true) "Make a new link" else "Make a link") }
+            else Button(onClick = onClose) { Text("Done") }
+        },
+        dismissButton = {
+            Row {
+                if (issued == null && status?.active == true) TextButton(onClick = {
+                    scope.launch { try { api.revokeLink(student.id); reload++ } catch (cancelled: CancellationException) { throw cancelled } catch (failure: Exception) { problem = schoolProblem(failure) } }
+                }) { Text("Take it back") }
+                if (issued == null) TextButton(onClick = onClose) { Text("Close") }
+            }
+        },
+    )
 }
