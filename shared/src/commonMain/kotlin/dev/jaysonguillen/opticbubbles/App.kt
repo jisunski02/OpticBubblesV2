@@ -57,6 +57,15 @@ import kotlinx.coroutines.flow.flow
 import dev.jaysonguillen.opticbubbles.ui.ScanUploader
 import kotlin.time.Clock
 import dev.jaysonguillen.opticbubbles.ui.AccountScreen
+import dev.jaysonguillen.opticbubbles.navigation.PeopleRoute
+import dev.jaysonguillen.opticbubbles.navigation.PermissionsRoute
+import dev.jaysonguillen.opticbubbles.navigation.SchoolRoute
+import dev.jaysonguillen.opticbubbles.ui.PeopleScreen
+import dev.jaysonguillen.opticbubbles.ui.PermissionsScreen
+import dev.jaysonguillen.opticbubbles.ui.SchoolApi
+import dev.jaysonguillen.opticbubbles.ui.SchoolArea
+import dev.jaysonguillen.opticbubbles.ui.SchoolHubScreen
+import dev.jaysonguillen.opticbubbles.ui.schoolAreasFor
 import dev.jaysonguillen.opticbubbles.navigation.ExamineeRoute
 import dev.jaysonguillen.opticbubbles.navigation.GeneratorRoute
 import dev.jaysonguillen.opticbubbles.navigation.KeyEditorRoute
@@ -133,6 +142,10 @@ fun App(
     val now by produceState(Clock.System.now()) { while (true) { delay(60_000); value = Clock.System.now() } }
     val access = remember(sessionState, now) { sessionState.access(now) }
     val permissions = remember(access) { policyPermissions(access) }
+    // The role decides which school tools exist at all: faculty have none, an admin has the people, a superadmin the people and the permissions.
+    val role = (sessionState as? SessionState.SignedIn)?.account?.user?.role
+    val schoolRole = role?.takeIf { access is Access.Allowed && schoolAreasFor(it).isNotEmpty() }
+    val schoolApi = remember(session) { SchoolApi(session) }
     // While signed in, ask the server now and then, so a change the school makes reaches this device without a restart.
     val signedIn = sessionState is SessionState.SignedIn
     LaunchedEffect(signedIn) {
@@ -199,6 +212,7 @@ fun App(
                             onGenerator = { push(GeneratorRoute) },
                             onData = { push(DataRoute) },
                             onAccount = { push(AccountRoute) },
+                            onSchool = if (schoolRole != null) ({ push(SchoolRoute) }) else null,
                             onSheetSettings = { push(SheetSettingsRoute) },
                             onBoardExams = { push(BoardExamsRoute) },
                             backupOverdue = transfer.available && transfer.backupOverdue(),
@@ -206,6 +220,14 @@ fun App(
                         )
                     }
                     composable<DataRoute> { DataScreen(transfer, onBack = ::pop) }
+                    composable<SchoolRoute> {
+                        val role = schoolRole ?: ""
+                        SchoolHubScreen(role, (sessionState as? SessionState.SignedIn)?.account?.school?.name ?: "School", onOpen = { area ->
+                            push(if (area == SchoolArea.People) PeopleRoute else PermissionsRoute)
+                        }, onBack = ::pop)
+                    }
+                    composable<PeopleRoute> { PeopleScreen(schoolApi, schoolRole ?: "", onBack = ::pop) }
+                    composable<PermissionsRoute> { PermissionsScreen(schoolApi, onBack = ::pop) }
                     composable<AccountRoute> { AccountScreen(session, repo, onBack = ::pop) }
                     composable<SheetSettingsRoute> { SheetSettingsScreen(repo, onBack = ::pop) }
                     composable<BoardExamsRoute> {

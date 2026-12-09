@@ -15,7 +15,7 @@ The code is split into modules (package names are the same across them, so impor
 | Module | What it holds |
 |---|---|
 | `:shared` | The composition root: `App.kt` (Navigation Compose with type-safe routes), platform wiring, the iOS scanner screens |
-| `:feature:subjects`, `:feature:board`, `:feature:scan`, `:feature:generator`, `:feature:data`, `:feature:account` | The screens, grouped by what they do |
+| `:feature:subjects`, `:feature:board`, `:feature:scan`, `:feature:generator`, `:feature:data`, `:feature:account`, `:feature:school` | The screens, grouped by what they do |
 | `:core:ui` | Theme, shared Compose components, dialogs, motion, `DesktopFiles` |
 | `:core:scan` | The pure-Kotlin sheet reader, answer reader and stabilizer |
 | `:core:data` | The SQLDelight database, `Repository`, scoring and grading, CSV, the platform database drivers |
@@ -25,6 +25,18 @@ The code is split into modules (package names are the same across them, so impor
 | `:androidApp`, `iosApp/`, `:desktopApp` | The three app shells |
 
 Platform pieces (scanner, exporter, previewer, data transfer) reach `App` through Koin, as interfaces implemented by each shell.
+
+## Who sees what
+
+One app, three kinds of staff, each with their own screens (the school's server decides who may do what; the app only shows what a role can use):
+
+| Role | Gets |
+|---|---|
+| **Faculty** | The teaching screens: subjects, classes, scanning, scores, answer keys, and the School account screen (sign in, download classes, upload scans). No school tools. |
+| **Admin** | Everything faculty has, plus **School tools → People**: invite faculty, see who is in the school and who has signed in. |
+| **Superadmin** | Everything an admin has, plus invite admins, switch accounts off or on, sign people out everywhere, and **What each role may do** (switch each role's permissions, and what needs an admin's approval). |
+
+A new person joins from the School account screen with the code emailed to them (**I have an invitation code**). Students don't use the app: they open a link and PIN on the school's web page.
 
 ## Scan flow
 

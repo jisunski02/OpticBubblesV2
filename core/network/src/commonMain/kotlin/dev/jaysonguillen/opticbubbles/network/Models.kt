@@ -51,6 +51,9 @@ internal data class TokenReply(
     val policy: Policy,
 )
 
+@Serializable
+internal data class AcceptBody(val token: String, val name: String, val password: String)
+
 /** `GET /v1/me`. The school here also carries its time zone, which the app does not need yet. */
 @Serializable
 internal data class MeReply(val user: UserInfo, val school: SchoolInfo, val policy: Policy)

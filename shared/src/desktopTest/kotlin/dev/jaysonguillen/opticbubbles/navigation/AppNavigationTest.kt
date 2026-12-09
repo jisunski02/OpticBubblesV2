@@ -89,9 +89,9 @@ class AppNavigationTest {
     private fun quietSession() = SessionManager(MockEngine { respond("", HttpStatusCode.NotFound) }, InMemorySessionStore(), DeviceInfo("desktop", "Test", "1"))
 
     /** A session already signed in as a teacher whose school has [status] and the given capabilities on, as a fake server would say. */
-    private fun signedInSession(status: String = "active", allowed: List<String> = emptyList(), validUntil: String = "2999-01-01T00:00:00Z"): SessionManager {
+    private fun signedInSession(status: String = "active", allowed: List<String> = emptyList(), validUntil: String = "2999-01-01T00:00:00Z", role: String = "faculty"): SessionManager {
         val capabilities = listOf("manage_students", "manage_keys", "correct_scores").joinToString(",") { "\"$it\":{\"allowed\":${it in allowed}}" }
-        val reply = """{"access_token":"a","refresh_token":"r","user":{"id":"U","name":"Mia","email":"mia@school.test","role":"faculty"},"school":{"id":"S","name":"Demo School"},"policy":{"version":1,"status":"$status","capabilities":{$capabilities},"valid_until":"$validUntil"}}"""
+        val reply = """{"access_token":"a","refresh_token":"r","user":{"id":"U","name":"Mia","email":"mia@school.test","role":"$role"},"school":{"id":"S","name":"Demo School"},"policy":{"version":1,"status":"$status","capabilities":{$capabilities},"valid_until":"$validUntil"}}"""
         val session = SessionManager(
             MockEngine { respond(reply, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json")) },
             InMemorySessionStore(), DeviceInfo("desktop", "Test", "1"),
@@ -340,6 +340,36 @@ class AppNavigationTest {
         onNodeWithText("Classes").performClick()
         onNodeWithText("7-Sampaguita").performClick()
         waitForDescription("Add student")
+    }
+
+    @Test
+    fun aTeacherAndSomeoneNotSignedInHaveNoSchoolTools() = runComposeUiTest {
+        showApp(session = signedInSession(role = "faculty"))
+        waitForText("My subjects")
+        waitForDescription("School account")
+        waitForNoDescription("School tools")
+    }
+
+    @Test
+    fun anAdminGetsTheSchoolToolsWithThePeopleButNotThePermissions() = runComposeUiTest {
+        showApp(session = signedInSession(role = "admin"))
+        waitForText("My subjects")
+        onNodeWithContentDescription("School tools").performClick()
+        waitForText("Admin tools")
+        waitForText("People")
+        waitForNoText("What each role may do")
+    }
+
+    @Test
+    fun aSuperadminAlsoGetsToSetWhatEachRoleMayDo() = runComposeUiTest {
+        showApp(session = signedInSession(role = "superadmin"))
+        waitForText("My subjects")
+        onNodeWithContentDescription("School tools").performClick()
+        waitForText("Superadmin tools")
+        waitForText("People")
+        waitForText("What each role may do")
+        back()
+        waitForText("My subjects")
     }
 
     @Test

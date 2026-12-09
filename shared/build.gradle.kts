@@ -75,6 +75,7 @@ kotlin {
             api(project(":feature:generator"))
             api(project(":feature:data"))
             api(project(":feature:account"))
+            api(project(":feature:school"))
             api(project(":core:network"))
             implementation(libs.compose.runtime)
             implementation(libs.compose.foundation)

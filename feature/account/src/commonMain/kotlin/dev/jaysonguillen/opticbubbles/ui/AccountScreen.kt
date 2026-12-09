@@ -1,5 +1,6 @@
 package dev.jaysonguillen.opticbubbles.ui
 
+import dev.jaysonguillen.opticbubbles.network.signInProblem
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -47,7 +48,10 @@ fun AccountScreen(session: SessionManager, repository: Repository, onBack: () ->
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             when (val current = state) {
-                is SessionState.SignedOut -> SignInForm(session, signedOutNotice(current.reason))
+                is SessionState.SignedOut -> {
+                    SignInForm(session, signedOutNotice(current.reason))
+                    InvitationForm(session)
+                }
                 is SessionState.SignedIn -> SignedInCard(session, repository, current)
             }
         }
@@ -242,3 +246,56 @@ fun uploadStatus(waiting: Int, failed: Int): String = buildList {
     if (failed > 0) add("$failed ${if (failed == 1) "scan was" else "scans were"} refused by the school and ${if (failed == 1) "is" else "are"} kept on this device.")
     if (isEmpty()) add("Everything has been sent.")
 }.joinToString(" ")
+
+/** For someone invited to a school: the emailed code, a name and a password make the account. They sign in with it afterwards. */
+@Composable
+private fun InvitationForm(session: SessionManager) {
+    var open by remember { mutableStateOf(false) }
+    var server by remember { mutableStateOf("") }
+    var code by remember { mutableStateOf("") }
+    var name by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var working by remember { mutableStateOf(false) }
+    var report by remember { mutableStateOf<String?>(null) }
+    var failed by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    AppCard {
+        Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Were you invited?", style = MaterialTheme.typography.titleMedium)
+            if (!open) {
+                Text("Your school emails you a code. Use it to choose a password and join.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("I have an invitation code") }
+            } else {
+                report?.let { Text(it, color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface) }
+                OutlinedTextField(server, { server = it }, Modifier.fillMaxWidth(), label = { Text("Server address") }, placeholder = { Text("https://school.example") }, singleLine = true)
+                OutlinedTextField(code, { code = it }, Modifier.fillMaxWidth(), label = { Text("Invitation code") }, singleLine = true)
+                OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("Your name") }, singleLine = true)
+                OutlinedTextField(password, { password = it }, Modifier.fillMaxWidth(), label = { Text("Choose a password") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
+                Button(
+                    onClick = {
+                        working = true
+                        report = null
+                        scope.launch {
+                            try {
+                                session.acceptInvitation(server, code, name, password)
+                                failed = false
+                                report = "You're in. Sign in above with your email and this password."
+                                open = false
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (failure: Exception) {
+                                failed = true
+                                report = signInProblem(failure)
+                            } finally {
+                                working = false
+                            }
+                        }
+                    },
+                    enabled = !working && server.isNotBlank() && code.isNotBlank() && name.isNotBlank() && password.length >= 8,
+                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                ) { Text(if (working) "Joining…" else "Join my school") }
+            }
+            if (!open) report?.let { Text(it, color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface) }
+        }
+    }
+}
