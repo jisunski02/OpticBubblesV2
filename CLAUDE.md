@@ -24,6 +24,8 @@ No lint task is configured.
 
 Name variables, parameters and lambda parameters after what they hold or do. No single-letter names (`i`, `x`, `r`, `s`, `p`), including loop counters and lambda parameters: write `questionIndex`, `bubbleCenterX`, `row`, `studentName` instead. Avoid vague names too (`data`, `tmp`, `value`, `result`) when a specific one fits. Existing code isn't renamed wholesale, but rename any one-letter names in code you touch.
 
+**Names must be unique across modules.** Every module uses the package `dev.jaysonguillen.opticbubbles.ui` (or `.data`), so even a `private` top-level class in one module clashes with one of the same name in another when the Android app merges them (`Type ... is defined multiple times`, found only by `:androidApp:assembleDebug`). Give such classes names that say what they are for (`KeysToApproveReply`, not `KeysReply`). Always run `:androidApp:assembleDebug` before merging, and check the command's exit code: piping the output through `grep` hides a failure.
+
 ## Tests
 
 Whenever a feature, UI or logic change is made, update the tests it affects in the same change: fix any existing test whose expectation changed, and add or extend tests for new or changed behavior (a bug fix gets a regression test). Put them where the code lives: `commonTest` for shared logic, `androidHostTest` for database/JVM-only, `iosTest` and `androidApp/src/androidTest` for platform code. Run the relevant test task before pushing and report any failure rather than hiding or deleting the test. If a change genuinely has no testable effect (copy, colors), say so in the PR instead.
