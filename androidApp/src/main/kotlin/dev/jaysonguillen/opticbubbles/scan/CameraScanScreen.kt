@@ -299,6 +299,11 @@ private fun CameraContent(request: ScannerRequest) {
             Canvas(Modifier.fillMaxSize()) {
                 val target = previewView.outputTransform
                 val source = live.transform
+                if (target != null && source != null && live.outline.size == 8) {
+                    val corners = live.outline.copyOf()
+                    CoordinateTransform(source, target).mapPoints(corners)
+                    drawSheetOutline(List(4) { Offset(corners[it * 2], corners[it * 2 + 1]) }, tone)
+                }
                 if (target != null && source != null && live.marks.isNotEmpty()) {
                     val points = FloatArray(live.marks.size * 4)
                     live.marks.forEachIndexed { i, m ->
@@ -438,4 +443,23 @@ private fun DrawScope.drawMark(kind: MarkKind, centre: Offset, r: Float) {
     val dotted = Stroke(width, cap = StrokeCap.Round, pathEffect = PathEffect.dashPathEffect(floatArrayOf(width * 0.1f, width * 2.2f)))
     if (kind == MarkKind.RightDot || kind == MarkKind.WrongDot) drawCircle(colour.copy(alpha = 0.9f), r * 0.55f, centre)
     drawCircle(colour, r * 1.25f, centre, style = dotted)
+}
+
+/**
+ * The paper's outline, snapped to where the sheet really is in the camera picture (CamScanner style): a soft tint inside, a rounded line along the four edges and a dot
+ * on each corner, in the colour of the scan's state.
+ */
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawSheetOutline(corners: List<Offset>, color: Color) {
+    if (corners.size != 4) return
+    val path = androidx.compose.ui.graphics.Path().apply {
+        moveTo(corners[0].x, corners[0].y)
+        for (index in 1..3) lineTo(corners[index].x, corners[index].y)
+        close()
+    }
+    drawPath(path, color.copy(alpha = 0.10f))
+    drawPath(path, color.copy(alpha = 0.95f), style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3.dp.toPx(), join = androidx.compose.ui.graphics.StrokeJoin.Round))
+    for (corner in corners) {
+        drawCircle(Color.White, radius = 6.dp.toPx(), center = corner)
+        drawCircle(color, radius = 4.dp.toPx(), center = corner)
+    }
 }

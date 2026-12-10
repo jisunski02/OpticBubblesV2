@@ -28,6 +28,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -43,43 +44,33 @@ import dev.jaysonguillen.opticbubbles.ui.theme.BoardGradient
 import dev.jaysonguillen.opticbubbles.data.BoardRule
 import dev.jaysonguillen.opticbubbles.data.Repository
 
+/** Makes the setup store and collects it; the screen itself is stateless. */
+@Composable
+fun BoardSetupHost(repo: Repository, onCreated: (subjectId: Long, name: String) -> Unit, onManagePresets: () -> Unit, onBack: () -> Unit) {
+    val store = rememberScreenStore("boardSetup") { scope ->
+        val repository = BoardSetupDatabaseRepository(repo)
+        BoardSetupStore(ObserveBoardSetupPresets(repository), SaveBoardSetupAsPreset(repository), CreateBoardExam(repository), scope)
+    }
+    val state by store.state.collectAsState()
+    LaunchedEffect(store) { store.onIntent(BoardSetupIntent.Start) }
+    LaunchedEffect(store) {
+        store.effects.collect { effect ->
+            when (effect) {
+                is BoardSetupEffect.Created -> onCreated(effect.subjectId, effect.name)
+            }
+        }
+    }
+    BoardSetupScreen(state, store::onIntent, onManagePresets, onBack)
+}
+
 /**
  * Sets up a board exam: its name, the rule to pass and its parts. It can start from one of the saved presets (which can be
  * edited, added to and deleted under "Manage presets"), and what is typed here can be saved as a new preset.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun BoardSetupScreen(repo: Repository, onCreated: (subjectId: Long, name: String) -> Unit, onManagePresets: () -> Unit, onBack: () -> Unit) {
-    val presets by remember { repo.boardPresets() }.collectAsState(emptyList())
-    var name by remember { mutableStateOf("") }
-    // The preset the form was last filled from; null while it is the plain custom starting point.
-    var chosen by remember { mutableStateOf<Long?>(null) }
-    var average by remember { mutableStateOf("75") }
-    var minimum by remember { mutableStateOf("50") }
-    var everyPart by remember { mutableStateOf(false) }
-    var items by remember { mutableStateOf("100") }
-    var savingPreset by remember { mutableStateOf(false) }
-    val parts = remember { mutableStateListOf(PartDraft("Part 1", "100")) }
-
-    fun fill(p: BoardPreset) {
-        chosen = p.id
-        average = p.rule.generalAverage.toString(); minimum = p.rule.partMinimum.toString(); everyPart = false
-        val pcts = dev.jaysonguillen.opticbubbles.data.BoardGrading.shares(p.parts.map { it.second })
-        parts.clear(); p.parts.forEachIndexed { i, part -> parts += PartDraft(part.first, pcts[i].toString()) }
-        if (parts.isEmpty()) parts += PartDraft("Part 1", "100")
-    }
-
-    fun clear() {
-        chosen = null
-        average = "75"; minimum = "50"; everyPart = false
-        parts.clear(); parts += PartDraft("Part 1", "100")
-    }
-
-    val avg = average.toIntOrNull()?.takeIf { it in 1..100 }
-    val min = if (everyPart) avg else minimum.toIntOrNull()?.takeIf { it in 1..100 }
-    val itemCount = items.toIntOrNull()?.takeIf { it in 20..150 }
-    val validParts = parts.isValid
-    val canCreate = name.isNotBlank() && avg != null && min != null && itemCount != null && validParts
+fun BoardSetupScreen(state: BoardSetupState, onIntent: (BoardSetupIntent) -> Unit, onManagePresets: () -> Unit, onBack: () -> Unit) {
+    val presets = state.presets
+    val onEdit = { edit: BoardFormEdit -> onIntent(BoardSetupIntent.Edit(edit)) }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -88,18 +79,15 @@ fun BoardSetupScreen(repo: Repository, onCreated: (subjectId: Long, name: String
             Surface(color = MaterialTheme.colorScheme.surfaceContainerLowest, shadowElevation = 8.dp) {
                 Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Button(
-                        enabled = canCreate,
-                        onClick = {
-                            val id = repo.createBoardExam(name, BoardRule(avg!!, min!!), parts.map { it.name.trim() to it.weight.toInt() }, itemCount!!)
-                            onCreated(id, name.trim())
-                        },
+                        enabled = state.canCreate,
+                        onClick = { onIntent(BoardSetupIntent.Create) },
                         modifier = Modifier.fillMaxWidth().height(52.dp),
                     ) {
                         Icon(Icons.Rounded.Check, null, Modifier.size(20.dp))
                         Spacer(Modifier.width(8.dp))
                         Text("Create board exam")
                     }
-                    if (!validParts) Text("Each part needs a different name, and the parts must add up to 100%.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    if (!state.form.partsValid) Text("Each part needs a different name, and the parts must add up to 100%.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 }
             }
         },
@@ -111,7 +99,7 @@ fun BoardSetupScreen(repo: Repository, onCreated: (subjectId: Long, name: String
             AppCard {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     OutlinedTextField(
-                        name, { name = it }, Modifier.fillMaxWidth(), singleLine = true,
+                        state.name, { onIntent(BoardSetupIntent.SetName(it)) }, Modifier.fillMaxWidth(), singleLine = true,
                         label = { Text("Board exam name") }, placeholder = { Text("LET Mock Board, Aptitude Test…") },
                         shape = MaterialTheme.shapes.medium, keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
                     )
@@ -120,27 +108,23 @@ fun BoardSetupScreen(repo: Repository, onCreated: (subjectId: Long, name: String
                         Modifier.fillMaxWidth().padding(horizontal = 0.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
                         contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 6.dp, horizontal = 4.dp),
                     ) {
-                        item(key = "blank") { BlankPresetCard(chosen == null, ::clear) }
-                        items(presets, key = { it.id }) { p -> PresetCard(p, chosen == p.id, { fill(p) }) }
+                        item(key = "blank") { BlankPresetCard(state.chosen == null, { onIntent(BoardSetupIntent.ChooseBlank) }) }
+                        items(presets, key = { it.id }) { preset -> PresetCard(preset, state.chosen == preset.id, { onIntent(BoardSetupIntent.ChoosePreset(preset)) }) }
                     }
-                    val note = presets.firstOrNull { it.id == chosen }?.note?.takeIf { it.isNotBlank() }
-                    Text(
-                        note ?: if (presets.isEmpty()) "No presets saved. Set your own rule and parts below, then save them as a preset to reuse." else "Pick a preset to fill in its rule and parts, or set your own below.",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    Text(boardPresetHint(presets, state.chosen), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         TextButton(onClick = onManagePresets) { Text("Manage presets") }
-                        TextButton(onClick = { savingPreset = true }, enabled = avg != null && min != null && validParts) { Text("Save as a preset") }
+                        TextButton(onClick = { onIntent(BoardSetupIntent.AskSavePreset) }, enabled = state.canSaveAsPreset) { Text("Save as a preset") }
                     }
                 }
             }
 
-            BoardRuleCard(average, { average = it }, minimum, { minimum = it }, everyPart, { everyPart = it })
+            BoardRuleCard(state.form, onEdit)
 
-            BoardPartsCard(parts) {
+            BoardPartsCard(state.form.parts, onEdit) {
                 OutlinedTextField(
-                    items, { items = it.filter(Char::isDigit).take(3) }, Modifier.fillMaxWidth(), singleLine = true,
-                    label = { Text("Items per part to start with") }, isError = itemCount == null, shape = MaterialTheme.shapes.medium,
+                    state.items, { onIntent(BoardSetupIntent.SetItems(it)) }, Modifier.fillMaxWidth(), singleLine = true,
+                    label = { Text("Items per part to start with") }, isError = state.itemCount == null, shape = MaterialTheme.shapes.medium,
                     supportingText = { Text("From 20 to 150. You can change each part's size later.") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 )
@@ -148,15 +132,11 @@ fun BoardSetupScreen(repo: Repository, onCreated: (subjectId: Long, name: String
         }
     }
 
-    if (savingPreset) {
+    if (state.savingPreset) {
         NameDialog(
-            "Save as a preset", name.trim(), label = "Preset name",
-            onConfirm = { presetName ->
-                val id = repo.saveBoardPreset(null, presetName, "", BoardRule(avg!!, min!!), parts.map { it.name.trim() to it.weight.toInt() })
-                chosen = id
-                savingPreset = false
-            },
-            onDismiss = { savingPreset = false },
+            "Save as a preset", state.name.trim(), label = "Preset name",
+            onConfirm = { presetName -> onIntent(BoardSetupIntent.SavePreset(presetName)) },
+            onDismiss = { onIntent(BoardSetupIntent.DismissSavePreset) },
         )
     }
 }

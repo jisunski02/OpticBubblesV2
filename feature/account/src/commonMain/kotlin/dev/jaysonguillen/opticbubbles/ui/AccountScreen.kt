@@ -1,6 +1,5 @@
 package dev.jaysonguillen.opticbubbles.ui
 
-import dev.jaysonguillen.opticbubbles.network.signInProblem
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -30,23 +29,47 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import dev.jaysonguillen.opticbubbles.data.Repository
-import dev.jaysonguillen.opticbubbles.network.Account
 import dev.jaysonguillen.opticbubbles.network.SessionManager
-import dev.jaysonguillen.opticbubbles.network.SessionState
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.launch
 
-/** Who is signed in to the school's server and what they may do, with a way to sign out. (Signed out, the app shows [SignInScreen] instead.) */
+/** Who is signed in to the school's server and what they may do, with a way to sign out. (Signed out, the app shows [SignInHost] instead.) */
 @Composable
-fun AccountScreen(session: SessionManager, repository: Repository, onBack: () -> Unit) {
-    val state by session.state.collectAsState()
+fun AccountHost(session: SessionManager, repository: Repository, onBack: () -> Unit) {
+    val signInStore = rememberScreenStore("account-sign-in") { scope -> accountSignInStore(session, scope) }
+    val signedInStore = rememberScreenStore("account-signed-in") { scope ->
+        val accountRepository = SessionAccountSignedInRepository(session, repository)
+        AccountSignedInStore(
+            accountRepository.currentSession(), accountRepository.sessionChanges(), accountRepository.uploadCounts(),
+            RefreshAccount(accountRepository), SignOutOfAccount(accountRepository), DownloadMyClasses(accountRepository), SendWaitingScans(accountRepository), RetryRefusedScans(accountRepository), scope,
+        )
+    }
+    val signInState by signInStore.state.collectAsState()
+    val signedInState by signedInStore.state.collectAsState()
+    LaunchedEffect(signInStore, signedInStore) {
+        signInStore.onIntent(AccountSignInIntent.Start)
+        signedInStore.onIntent(AccountSignedInIntent.Start)
+    }
+    AccountScreen(signInState, signedInState, signInStore::onIntent, signedInStore::onIntent, onBack)
+}
+
+private fun accountSignInStore(session: SessionManager, scope: kotlinx.coroutines.CoroutineScope): AccountSignInStore {
+    val accountRepository = SessionAccountSignInRepository(session)
+    return AccountSignInStore(accountRepository.currentSession(), accountRepository.sessionChanges(), SignInToSchool(accountRepository), AcceptSchoolInvitation(accountRepository), scope)
+}
+
+@Composable
+fun AccountScreen(
+    signInState: AccountSignInState,
+    signedInState: AccountSignedInState,
+    onSignInIntent: (AccountSignInIntent) -> Unit,
+    onSignedInIntent: (AccountSignedInIntent) -> Unit,
+    onBack: () -> Unit,
+) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = { OpticTopBar("School account", subtitle = "Your sign-in", onBack = onBack) },
@@ -55,27 +78,25 @@ fun AccountScreen(session: SessionManager, repository: Repository, onBack: () ->
             Modifier.fillMaxSize().padding(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding()).verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            when (val current = state) {
-                is SessionState.SignedOut -> {
-                    SignInForm(session, signedOutNotice(current.reason))
-                    InvitationForm(session)
+            when (val current = signInState.session) {
+                is AccountSessionView.SignedOut -> {
+                    AccountSignInForm(signInState, onSignInIntent, current.notice)
+                    AccountInvitationForm(signInState, onSignInIntent)
                 }
-                is SessionState.SignedIn -> SignedInCard(session, repository, current)
+                is AccountSessionView.SignedIn -> AccountSignedInContent(current, signedInState, onSignedInIntent)
             }
         }
     }
 }
 
 @Composable
-private fun SignInForm(session: SessionManager, notice: String?) {
+private fun AccountSignInForm(state: AccountSignInState, onIntent: (AccountSignInIntent) -> Unit, notice: String?) {
     val prefill = LocalSignInPrefill.current
     var server by remember { mutableStateOf(prefill.server) }
     var school by remember { mutableStateOf(prefill.school) }
     var email by remember { mutableStateOf(prefill.email) }
     var password by remember { mutableStateOf(prefill.password) }
-    var working by remember { mutableStateOf(false) }
-    var problem by remember { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
+    val working = state.working
     val ready = server.isNotBlank() && school.isNotBlank() && email.isNotBlank() && password.isNotEmpty() && !working
 
     AppCard {
@@ -85,27 +106,13 @@ private fun SignInForm(session: SessionManager, notice: String?) {
                 "Your school gives you the server address, a school name and an account.",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            (notice ?: problem)?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
+            (notice ?: state.problem)?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
             OutlinedTextField(server, { server = it }, Modifier.fillMaxWidth(), label = { Text("Server address") }, placeholder = { Text("https://school.example") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
             OutlinedTextField(school, { school = it }, Modifier.fillMaxWidth(), label = { Text("School") }, singleLine = true)
             OutlinedTextField(email, { email = it }, Modifier.fillMaxWidth(), label = { Text("Email") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email))
             PasswordField(password, { password = it }, "Password")
             Button(
-                onClick = {
-                    working = true
-                    problem = null
-                    scope.launch {
-                        try {
-                            session.signIn(server, school, email, password)
-                        } catch (cancelled: CancellationException) {
-                            throw cancelled
-                        } catch (failure: Exception) {
-                            problem = signInProblem(failure)
-                        } finally {
-                            working = false
-                        }
-                    }
-                },
+                onClick = { onIntent(AccountSignInIntent.SignIn(server, school, email, password)) },
                 enabled = ready,
                 modifier = Modifier.fillMaxWidth().height(48.dp),
             ) { Text(if (working) "Signing in…" else "Sign in") }
@@ -114,72 +121,40 @@ private fun SignInForm(session: SessionManager, notice: String?) {
 }
 
 @Composable
-private fun SignedInCard(session: SessionManager, repository: Repository, state: SessionState.SignedIn) {
-    val account: Account = state.account
-    var working by remember { mutableStateOf(false) }
-    var problem by remember { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
-
+private fun AccountSignedInContent(session: AccountSessionView.SignedIn, state: AccountSignedInState, onIntent: (AccountSignedInIntent) -> Unit) {
     AppCard {
         Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(account.school.name, style = MaterialTheme.typography.titleLarge)
-            Text("${account.user.name} · ${roleLabel(account.user.role)}", style = MaterialTheme.typography.bodyLarge)
-            Text(account.user.email, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(state.serverUrl, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (state.offline) {
+            Text(session.schoolName, style = MaterialTheme.typography.titleLarge)
+            Text(session.personLine, style = MaterialTheme.typography.bodyLarge)
+            Text(session.email, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(session.serverUrl, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (session.offline) {
                 Text("Offline: showing what was saved the last time you were connected.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
             }
-            if (account.policy.status != "active") {
-                Text("This account is ${account.policy.status}.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
-            }
+            session.statusProblem?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
         }
     }
     AppCard {
         Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("What you can do", style = MaterialTheme.typography.titleMedium)
-            if (account.policy.capabilities.isEmpty()) Text("Nothing has been switched on for you.", style = MaterialTheme.typography.bodyMedium)
-            for ((id, capability) in account.policy.capabilities.entries.sortedBy { it.key }.map { it.key to it.value }) {
-                val note = when {
-                    !capability.allowed -> "Off"
-                    capability.requiresApproval -> "On, needs approval"
-                    else -> "On"
-                }
-                Text("${capabilityLabel(id)}: $note", style = MaterialTheme.typography.bodyMedium)
-            }
+            if (session.capabilityLines.isEmpty()) Text("Nothing has been switched on for you.", style = MaterialTheme.typography.bodyMedium)
+            for (line in session.capabilityLines) Text(line, style = MaterialTheme.typography.bodyMedium)
         }
     }
-    DownloadCard(session, repository, enabled = !state.offline)
-    UploadCard(session, repository)
-    problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    AccountDownloadCard(state, onIntent, enabled = !session.offline)
+    AccountUploadCard(state, onIntent)
+    state.problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     OutlinedButton(
-        onClick = {
-            working = true
-            problem = null
-            scope.launch {
-                try {
-                    session.refreshAccount()
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (failure: Exception) {
-                    problem = signInProblem(failure)
-                } finally {
-                    working = false
-                }
-            }
-        },
-        enabled = !working,
+        onClick = { onIntent(AccountSignedInIntent.Refresh) },
+        enabled = !state.refreshing,
         modifier = Modifier.fillMaxWidth().height(48.dp),
     ) { Text("Refresh") }
-    Button(onClick = { scope.launch { session.signOut() } }, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("Sign out") }
+    Button(onClick = { onIntent(AccountSignedInIntent.SignOut) }, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("Sign out") }
 }
 
 /** Brings the teacher's classes, students and answer keys from the school onto this device. */
 @Composable
-private fun DownloadCard(session: SessionManager, repository: Repository, enabled: Boolean) {
-    var working by remember { mutableStateOf(false) }
-    var report by remember { mutableStateOf<String?>(null) }
-    var failed by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
+private fun AccountDownloadCard(state: AccountSignedInState, onIntent: (AccountSignedInIntent) -> Unit, enabled: Boolean) {
     AppCard {
         Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Your school's classes", style = MaterialTheme.typography.titleMedium)
@@ -187,65 +162,33 @@ private fun DownloadCard(session: SessionManager, repository: Repository, enable
                 "Brings your subjects, this school year's classes with their students, and the approved answer keys onto this device. It only adds and updates; nothing you made here is changed or removed.",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            report?.let { Text(it, color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium) }
+            state.downloadReport?.let { Text(it, color = if (state.downloadFailed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium) }
             Button(
-                onClick = {
-                    working = true
-                    report = null
-                    scope.launch {
-                        try {
-                            report = SchoolDownload(session, repository).run().describe()
-                            failed = false
-                        } catch (cancelled: CancellationException) {
-                            throw cancelled
-                        } catch (failure: Exception) {
-                            report = signInProblem(failure)
-                            failed = true
-                        } finally {
-                            working = false
-                        }
-                    }
-                },
-                enabled = enabled && !working,
+                onClick = { onIntent(AccountSignedInIntent.DownloadClasses) },
+                enabled = enabled && !state.downloading,
                 modifier = Modifier.fillMaxWidth().height(48.dp),
-            ) { Text(if (working) "Downloading…" else "Download my classes") }
+            ) { Text(if (state.downloading) "Downloading…" else "Download my classes") }
         }
     }
 }
 
 /** The scans waiting to go to the school, with a way to send them now or to try again the ones the server refused. */
 @Composable
-private fun UploadCard(session: SessionManager, repository: Repository) {
-    val counts by remember { repository.uploadCounts() }.collectAsState(null)
-    var working by remember { mutableStateOf(false) }
-    var report by remember { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
-    val current = counts ?: return
-    if (current.waiting == 0 && current.failed == 0 && report == null) return
+private fun AccountUploadCard(state: AccountSignedInState, onIntent: (AccountSignedInIntent) -> Unit) {
+    val current = state.uploads ?: return
+    if (current.waiting == 0 && current.failed == 0 && state.sendReport == null) return
     AppCard {
         Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Scans for your school", style = MaterialTheme.typography.titleMedium)
             Text(uploadStatus(current.waiting, current.failed), style = MaterialTheme.typography.bodyMedium)
             current.firstError?.let { Text("The school said: $it", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-            report?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+            state.sendReport?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
             Button(
-                onClick = {
-                    working = true
-                    scope.launch {
-                        try {
-                            val sent = ScanUploader(session, repository).run()
-                            report = if (sent.stoppedEarly) "Couldn't reach the school. The rest will be sent when it can." else "Sent."
-                        } catch (cancelled: CancellationException) {
-                            throw cancelled
-                        } finally {
-                            working = false
-                        }
-                    }
-                },
-                enabled = !working && current.waiting > 0,
+                onClick = { onIntent(AccountSignedInIntent.SendNow) },
+                enabled = !state.sending && current.waiting > 0,
                 modifier = Modifier.fillMaxWidth().height(48.dp),
-            ) { Text(if (working) "Sending…" else "Send now") }
-            if (current.failed > 0) OutlinedButton(onClick = { repository.retryFailedUploads() }, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("Try the refused ones again") }
+            ) { Text(if (state.sending) "Sending…" else "Send now") }
+            if (current.failed > 0) OutlinedButton(onClick = { onIntent(AccountSignedInIntent.RetryRefused) }, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("Try the refused ones again") }
         }
     }
 }
@@ -258,53 +201,32 @@ fun uploadStatus(waiting: Int, failed: Int): String = buildList {
 
 /** For someone invited to a school: the emailed code, a name and a password make the account. They sign in with it afterwards. */
 @Composable
-private fun InvitationForm(session: SessionManager) {
-    var open by remember { mutableStateOf(false) }
+private fun AccountInvitationForm(state: AccountSignInState, onIntent: (AccountSignInIntent) -> Unit) {
     var server by remember { mutableStateOf("") }
     var code by remember { mutableStateOf("") }
     var name by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
-    var working by remember { mutableStateOf(false) }
-    var report by remember { mutableStateOf<String?>(null) }
-    var failed by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
+    val working = state.invitationWorking
+    val report = state.invitationReport
     AppCard {
         Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Were you invited?", style = MaterialTheme.typography.titleMedium)
-            if (!open) {
+            if (!state.invitationOpen) {
                 Text("Your school emails you a code. Use it to choose a password and join.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                OutlinedButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("I have an invitation code") }
+                OutlinedButton(onClick = { onIntent(AccountSignInIntent.OpenInvitation) }, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("I have an invitation code") }
             } else {
-                report?.let { Text(it, color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface) }
+                report?.let { Text(it, color = if (state.invitationFailed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface) }
                 OutlinedTextField(server, { server = it }, Modifier.fillMaxWidth(), label = { Text("Server address") }, placeholder = { Text("https://school.example") }, singleLine = true)
                 OutlinedTextField(code, { code = it }, Modifier.fillMaxWidth(), label = { Text("Invitation code") }, singleLine = true)
                 OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("Your name") }, singleLine = true)
                 PasswordField(password, { password = it }, "Choose a password")
                 Button(
-                    onClick = {
-                        working = true
-                        report = null
-                        scope.launch {
-                            try {
-                                session.acceptInvitation(server, code, name, password)
-                                failed = false
-                                report = "You're in. Sign in above with your email and this password."
-                                open = false
-                            } catch (cancelled: CancellationException) {
-                                throw cancelled
-                            } catch (failure: Exception) {
-                                failed = true
-                                report = signInProblem(failure)
-                            } finally {
-                                working = false
-                            }
-                        }
-                    },
+                    onClick = { onIntent(AccountSignInIntent.AcceptInvitation(server, code, name, password)) },
                     enabled = !working && server.isNotBlank() && code.isNotBlank() && name.isNotBlank() && password.length >= 8,
                     modifier = Modifier.fillMaxWidth().height(48.dp),
                 ) { Text(if (working) "Joining…" else "Join my school") }
             }
-            if (!open) report?.let { Text(it, color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface) }
+            if (!state.invitationOpen) report?.let { Text(it, color = if (state.invitationFailed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface) }
         }
     }
 }
@@ -314,17 +236,24 @@ private fun InvitationForm(session: SessionManager) {
  * where its classes, students, answer keys and results live.
  */
 @Composable
-fun SignInScreen(session: SessionManager) {
-    val state by session.state.collectAsState()
-    val notice = (state as? SessionState.SignedOut)?.let { signedOutNotice(it.reason) }
+fun SignInHost(session: SessionManager) {
+    val store = rememberScreenStore("sign-in") { scope -> accountSignInStore(session, scope) }
+    val state by store.state.collectAsState()
+    LaunchedEffect(store) { store.onIntent(AccountSignInIntent.Start) }
+    SignInScreen(state, store::onIntent)
+}
+
+@Composable
+fun SignInScreen(state: AccountSignInState, onIntent: (AccountSignInIntent) -> Unit) {
+    val notice = (state.session as? AccountSessionView.SignedOut)?.notice
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 32.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Text("OpticBubbles", style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.primary)
         Text("Sign in to your school to start.", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        SignInForm(session, notice)
-        InvitationForm(session)
+        AccountSignInForm(state, onIntent, notice)
+        AccountInvitationForm(state, onIntent)
     }
 }
 

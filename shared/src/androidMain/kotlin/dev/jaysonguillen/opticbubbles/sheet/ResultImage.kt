@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import dev.jaysonguillen.opticbubbles.data.AnswerKey
+import dev.jaysonguillen.opticbubbles.scan.PaperNote
 import java.io.ByteArrayOutputStream
 
 /**
@@ -38,7 +39,12 @@ object ResultImage {
         val bmp = decoded.copy(Bitmap.Config.ARGB_8888, true)
         decoded.recycle()
         ResultMarks.draw(CanvasPainter(Canvas(bmp), bmp.width / layout.pageWidth), layout, page, key, answers, doubtful)
-        return bmp
+        // Keep only the paper: what the scanner noted as the page's real edges, so nothing around the sheet is saved.
+        val box = PaperNote.read(jpeg)
+        if (box == null || !box.cutsInto(bmp.width, bmp.height)) return bmp
+        val cut = Bitmap.createBitmap(bmp, box.left, box.top, box.width, box.height)
+        if (cut !== bmp) bmp.recycle()
+        return cut
     }
 
     private fun stack(pages: List<Bitmap>): Bitmap {

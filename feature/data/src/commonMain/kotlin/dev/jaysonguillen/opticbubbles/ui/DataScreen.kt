@@ -24,28 +24,35 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import dev.jaysonguillen.opticbubbles.data.Dates
 
-/** Back up everything the app holds, or bring it back from a backup file. */
+/** Back up everything the app holds, or bring it back from a backup file. The store is kept while the screen is on the back stack. */
 @Composable
-fun DataScreen(transfer: DataTransfer, onBack: () -> Unit) {
-    var last by remember { mutableStateOf(transfer.lastBackupAt()) }
-    var confirmingRestore by remember { mutableStateOf(false) }
-    var confirmingUndo by remember { mutableStateOf(false) }
-    val canUndo = remember { transfer.canUndoRestore() }
+fun BackupHost(transfer: DataTransfer, onBack: () -> Unit) {
+    val store = rememberScreenStore("backup") { scope ->
+        val repository = TransferBackupRepository(transfer)
+        BackupStore(repository.snapshot(), LoadBackupSnapshot(repository), BackUpEverything(repository), RestoreFromBackup(repository), UndoLastRestore(repository), scope)
+    }
+    val state by store.state.collectAsState()
+    LaunchedEffect(store) { store.onIntent(BackupIntent.Start) }
+    BackupScreen(state, store::onIntent, onBack)
+}
 
+@Composable
+fun BackupScreen(state: BackupState, onIntent: (BackupIntent) -> Unit, onBack: () -> Unit) {
+    val last = state.lastBackupAt
+    val canUndo = state.canUndoRestore
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = { OpticTopBar("Backup & restore", subtitle = "Keep your records safe", onBack = onBack) },
     ) { padding ->
-        if (!transfer.available) {
+        if (!state.available) {
             EmptyState(Icons.Rounded.Info, "Not available yet", "Backups aren't available on this device yet.", Modifier.padding(padding))
             return@Scaffold
         }
@@ -69,7 +76,7 @@ fun DataScreen(transfer: DataTransfer, onBack: () -> Unit) {
                         style = MaterialTheme.typography.labelLarge,
                         color = if (last == null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
                     )
-                    Button(onClick = { transfer.backup(); last = transfer.lastBackupAt() }, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("Back up now") }
+                    Button(onClick = { onIntent(BackupIntent.BackUp) }, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("Back up now") }
                 }
             }
             AppCard {
@@ -83,8 +90,8 @@ fun DataScreen(transfer: DataTransfer, onBack: () -> Unit) {
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    OutlinedButton(onClick = { confirmingRestore = true }, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("Choose a backup file") }
-                    if (canUndo) TextButton(onClick = { confirmingUndo = true }, modifier = Modifier.fillMaxWidth()) { Text("Undo the last restore") }
+                    OutlinedButton(onClick = { onIntent(BackupIntent.AskRestore) }, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("Choose a backup file") }
+                    if (canUndo) TextButton(onClick = { onIntent(BackupIntent.AskUndo) }, modifier = Modifier.fillMaxWidth()) { Text("Undo the last restore") }
                 }
             }
             AppCard(container = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f), border = null) {
@@ -97,28 +104,29 @@ fun DataScreen(transfer: DataTransfer, onBack: () -> Unit) {
                     )
                 }
             }
+            state.problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             Spacer(Modifier.width(1.dp))
         }
     }
 
-    if (confirmingUndo) {
+    if (state.confirmingUndo) {
         ConfirmDialog(
             "Everything goes back to how it was just before the last restore.",
             title = "Undo the last restore?",
             confirmLabel = "Undo restore",
             destructive = true,
-            onConfirm = { confirmingUndo = false; transfer.undoRestore() },
-            onDismiss = { confirmingUndo = false },
+            onConfirm = { onIntent(BackupIntent.ConfirmUndo) },
+            onDismiss = { onIntent(BackupIntent.Dismiss) },
         )
     }
-    if (confirmingRestore) {
+    if (state.confirmingRestore) {
         ConfirmDialog(
             "Everything now in the app will be replaced by the backup you choose. A copy of the current data is kept on the phone first.",
             title = "Replace everything?",
             confirmLabel = "Choose file",
             destructive = true,
-            onConfirm = { confirmingRestore = false; transfer.restore() },
-            onDismiss = { confirmingRestore = false },
+            onConfirm = { onIntent(BackupIntent.ConfirmRestore) },
+            onDismiss = { onIntent(BackupIntent.Dismiss) },
         )
     }
 }

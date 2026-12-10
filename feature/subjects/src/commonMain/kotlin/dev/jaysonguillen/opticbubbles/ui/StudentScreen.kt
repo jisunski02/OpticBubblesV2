@@ -25,6 +25,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -49,13 +50,21 @@ import kotlin.math.abs
 
 /** One student's scores across every exam, with how they compare with the class and whether they are improving. */
 @Composable
-fun StudentScreen(repo: Repository, classId: Long, studentId: Long, name: String, onOpenResult: (ScanResult) -> Unit, onBack: () -> Unit) {
-    val results by remember(classId) { repo.results(classId) }.collectAsState(emptyList())
-    val progress = remember(results, studentId) { StudentProgress.build(studentId, results) }
-    // Each exam has its own passing mark; the dashed line on the chart follows the latest one.
-    val marks = progress.points.map { it.result.passingMark }.distinct().sorted()
-    val latestMark = progress.points.lastOrNull()?.result?.passingMark ?: LocalPassingMark.current
-    val markNote = if (marks.size <= 1) "Passing mark $latestMark%" else "Passing marks differ by exam (${marks.joinToString(", ") { "$it%" }}); the dashed line is the latest exam's"
+fun StudentHost(repo: Repository, classId: Long, studentId: Long, name: String, onOpenResult: (ScanResult) -> Unit, onBack: () -> Unit) {
+    val store = rememberScreenStore("student-$classId-$studentId") { scope ->
+        StudentDetailStore(classId, studentId, ObserveStudentResults(StudentDetailLocalRepository(repo)), scope)
+    }
+    val state by store.state.collectAsState()
+    LaunchedEffect(store) { store.onIntent(StudentDetailIntent.Start) }
+    StudentScreen(state, name, onOpenResult, onBack)
+}
+
+@Composable
+fun StudentScreen(state: StudentDetailState, name: String, onOpenResult: (ScanResult) -> Unit, onBack: () -> Unit) {
+    val progress = state.progress
+    val fallbackMark = LocalPassingMark.current
+    val latestMark = studentDetailLatestMark(progress.points, fallbackMark)
+    val markNote = studentDetailMarkNote(progress.points, fallbackMark)
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,

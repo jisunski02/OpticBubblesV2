@@ -11,7 +11,8 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasText
 
 import androidx.compose.ui.test.isRoot
-import androidx.compose.ui.test.isToggleable
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -80,7 +81,12 @@ class EndToEndJourneyTest {
         throw AssertionError("Waited for $what, but the screen was:\n${onRoot().printToString(maxDepth = 14)}")
     }
 
-    private fun ComposeUiTest.releasedCount() = onAllNodesWithText("Students can see it").fetchSemanticsNodes().size
+    /** Waits until either condition holds; true when it was the second (the question to confirm), false when the first. */
+    private fun ComposeUiTest.waitForEither(what: String, first: () -> Boolean, second: () -> Boolean): Boolean {
+        var asked = false
+        waitFor(what) { asked = !first() && second(); first() || asked }
+        return asked
+    }
     private fun ComposeUiTest.text(text: String) = onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
     private fun ComposeUiTest.waitContains(part: String, seconds: Int = 25) = waitFor("text containing \"$part\"", seconds) { onAllNodesWithText(part, substring = true).fetchSemanticsNodes().isNotEmpty() }
     private fun ComposeUiTest.waitText(text: String, seconds: Int = 25) = waitFor("\"$text\"", seconds) { text(text) }
@@ -164,21 +170,25 @@ class EndToEndJourneyTest {
             waitText("Admin tools")
             shot("admin-school-tools")
             tap("Corrections to approve"); waitFor("the list") { text("Nothing is waiting for you.") || text("Approve") }; shot("corrections"); back()
-            tap("Release results"); waitText("7-Sampaguita"); shot("pick-a-class-to-release-to")
-            tap("Open"); waitText(keyName)
-            // Keys are listed by name and older runs leave similar ones, so the switch is found by this key's place in the list of such names.
-            waitFor("the list of keys") { onAllNodes(hasText("AAA E2E exam", substring = true)).fetchSemanticsNodes().isNotEmpty() }
-            val names = onAllNodes(hasText("AAA E2E exam", substring = true)).fetchSemanticsNodes().map { node -> node.config.getOrNull(SemanticsProperties.Text)?.joinToString("") { part -> part.text } }
-            val place = names.indexOf(keyName)
-            check(place >= 0) { "$keyName is not in $names" }
-            onAllNodes(isToggleable())[place].performScrollTo().performClick()
-            waitFor("this key to show as released") { releasedCount() > 0 && onAllNodes(isToggleable())[place].fetchSemanticsNode().config.getOrNull(SemanticsProperties.ToggleableState)?.name == "On" }
-            shot("results-released-to-the-class"); back(); back()
-            tap("Student links"); waitText("Ana Cruz"); tap("Ana Cruz")
-            waitFor("the link dialog") { text("Make a new link") || text("Make a link") }
+            // The Release center lists every exam of every class; this key's card is found by its tag, and its own Release button is pressed.
+            tap("Release results"); waitText("Mathematics · 7-Sampaguita"); shot("release-center")
+            waitText(keyName)
+            val thisExam = hasAnyAncestor(hasTestTag("exam:$keyName"))
+            onNode(hasText("Release") and thisExam).performScrollTo().performClick()
+            // An exam with sheets nobody has been named for is held back and has to be confirmed.
+            if (waitForEither("the release or the question", { onAllNodes(hasText("Take back") and thisExam).fetchSemanticsNodes().isNotEmpty() }, { text("Release anyway") })) tap("Release anyway")
+            waitFor("this key to show as released") { onAllNodes(hasText("Take back") and thisExam).fetchSemanticsNodes().isNotEmpty() }
+            shot("results-released-to-the-class"); back()
+            // Student links opens with everything closed: open Mathematics, then the class, and Ana Cruz is the first student of 7-Sampaguita.
+            tap("Student links"); waitText("Mathematics"); tap("Mathematics"); waitText("7-Sampaguita")
+            onAllNodes(hasText("7-Sampaguita"))[0].performScrollTo().performClick()
+            waitText("Ana Cruz")
+            onAllNodes(hasText("Link"))[0].performScrollTo().performClick()
+            // A link that has not expired is shown and copied as it is; an expired or missing one is made again when the button is pressed.
+            waitFor("the link dialog") { text("Copy link") || text("Make a link") || text("Make a new link") }
             shot("student-link-status")
-            if (text("Make a new link")) tap("Make a new link") else tap("Make a link")
-            waitText("PIN"); waitText("Give the student this now. It isn't shown again."); shot("student-link-pin-and-qr")
+            if (text("Copy link")) tap("Copy link") else if (text("Make a new link")) tap("Make a new link") else tap("Make a link")
+            waitText("PIN"); waitText("Copy PIN"); waitFor("the link's expiry") { onAllNodes(hasText("Valid until", substring = true)).fetchSemanticsNodes().isNotEmpty() }; shot("student-link-pin-and-qr")
             val texts = onAllNodes(hasText("http://", substring = true)).fetchSemanticsNodes().mapNotNull { it.config.getOrNull(SemanticsProperties.Text)?.joinToString("") { part -> part.text } }
             val pin = onAllNodes(SemanticsMatcher("a six-digit PIN") { node -> node.config.getOrNull(SemanticsProperties.Text)?.joinToString("") { part -> part.text }?.matches(Regex("\\d{6}")) == true }).fetchSemanticsNodes().mapNotNull { it.config.getOrNull(SemanticsProperties.Text)?.joinToString("") { part -> part.text } }
             File(out, "student-link.txt").writeText((texts.firstOrNull() ?: "") + "\n" + (pin.firstOrNull() ?: "") + "\n")

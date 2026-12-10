@@ -100,7 +100,7 @@ class FrameProcessor(
                 onStatus(if (needsNewSheet) ScanStatus.NextSheet else ScanStatus.Reading(recent.size, STABLE_FRAMES))
                 val (marks, counts) = OverlayBuilder.build(layout, page, keyAnswers, now, r.toFrame, SheetScanner.PX_PER_MM)
                 lastSeen = clock()
-                onOverlay(LiveOverlay(marks, counts[0], counts[1], transform(), lastSeen))
+                onOverlay(LiveOverlay(marks, counts[0], counts[1], transform(), lastSeen, OverlayBuilder.pageOutline(layout, r.toFrame, SheetScanner.PX_PER_MM)))
                 if (needsNewSheet) captureRequested = false
                 if (captureRequested && recent.size == STABLE_FRAMES) {
                     captureRequested = false

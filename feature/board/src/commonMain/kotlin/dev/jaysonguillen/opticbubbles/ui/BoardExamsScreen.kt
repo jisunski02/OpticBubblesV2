@@ -27,6 +27,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -40,13 +41,22 @@ import dev.jaysonguillen.opticbubbles.data.KIND_BOARD
 import dev.jaysonguillen.opticbubbles.data.Repository
 import dev.jaysonguillen.opticbubbles.data.SubjectSummary
 
+/** Makes the Board exams store and collects it; the screen itself is stateless. */
+@Composable
+fun BoardExamsHost(repo: Repository, onOpen: (SubjectSummary) -> Unit, onNew: () -> Unit, onBack: () -> Unit) {
+    val store = rememberScreenStore("boardExams") { scope ->
+        val repository = BoardExamsDatabaseRepository(repo)
+        BoardExamsStore(ObserveBoardExams(repository), ObserveBoardExamSummary(repository), RenameBoardExam(repository), DeleteBoardExam(repository), scope)
+    }
+    val state by store.state.collectAsState()
+    LaunchedEffect(store) { store.onIntent(BoardExamsIntent.Start) }
+    BoardExamsScreen(state, store::onIntent, onOpen, onNew, onBack)
+}
+
 /** The Board exams area: licensure-style and aptitude exams with several parts, passed on a general average and a minimum per part. */
 @Composable
-fun BoardExamsScreen(repo: Repository, onOpen: (SubjectSummary) -> Unit, onNew: () -> Unit, onBack: () -> Unit) {
-    val all by remember { repo.subjectSummaries() }.collectAsState(null)
-    val exams = all?.filter { it.kind == KIND_BOARD }
-    var renaming by remember { mutableStateOf<SubjectSummary?>(null) }
-    var deleting by remember { mutableStateOf<SubjectSummary?>(null) }
+fun BoardExamsScreen(state: BoardExamsState, onIntent: (BoardExamsIntent) -> Unit, onOpen: (SubjectSummary) -> Unit, onNew: () -> Unit, onBack: () -> Unit) {
+    val exams = state.exams
     // Shared by every card, so the rings sweep in once when the screen opens and not again as cards scroll past.
     val ringProgress by animatedFraction(1f, millis = 1000)
 
@@ -67,20 +77,24 @@ fun BoardExamsScreen(repo: Repository, onOpen: (SubjectSummary) -> Unit, onNew: 
                     action = { Button(onClick = onNew) { Text("Set up a board exam") } },
                 )
             }
-            items(exams.orEmpty(), key = { it.id }) { e ->
-                val summary by remember(e.id) { repo.boardSummary(e.id) }.collectAsState(null)
-                BoardExamCard(e, summary, ringProgress, Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null), onOpen = { onOpen(e) }, onRename = { renaming = e }, onDelete = { deleting = e })
+            items(exams.orEmpty(), key = { it.id }) { exam ->
+                BoardExamCard(
+                    exam, state.summaries[exam.id], ringProgress, Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null),
+                    onOpen = { onOpen(exam) }, onRename = { onIntent(BoardExamsIntent.AskRename(exam)) }, onDelete = { onIntent(BoardExamsIntent.AskDelete(exam)) },
+                )
             }
         }
     }
 
-    renaming?.let { e -> NameDialog("Rename board exam", e.name, label = "Board exam name", onConfirm = { repo.updateSubject(e.id, it, e.section); renaming = null }, onDismiss = { renaming = null }) }
-    deleting?.let { e ->
+    state.renaming?.let { exam ->
+        NameDialog("Rename board exam", exam.name, label = "Board exam name", onConfirm = { onIntent(BoardExamsIntent.ConfirmRename(it)) }, onDismiss = { onIntent(BoardExamsIntent.Dismiss) })
+    }
+    state.deleting?.let { exam ->
         ConfirmDialog(
-            "This also deletes its ${e.keys} part${if (e.keys == 1) "" else "s"}, ${e.students} examinee${if (e.students == 1) "" else "s"} and ${e.scans} saved score${if (e.scans == 1) "" else "s"}. This can't be undone.",
-            title = "Delete \"${e.name}\"?",
-            onConfirm = { repo.deleteSubject(e.id); deleting = null },
-            onDismiss = { deleting = null },
+            boardExamDeleteWarning(exam),
+            title = "Delete \"${exam.name}\"?",
+            onConfirm = { onIntent(BoardExamsIntent.ConfirmDelete) },
+            onDismiss = { onIntent(BoardExamsIntent.Dismiss) },
         )
     }
 }
@@ -88,10 +102,10 @@ fun BoardExamsScreen(repo: Repository, onOpen: (SubjectSummary) -> Unit, onNew: 
 /** One board exam: a coloured banner with its name and rule, a ring with the pass rate, its parts as a colour bar, and quick counts. */
 @Composable
 private fun BoardExamCard(
-    e: SubjectSummary, summary: BoardSummary?, ringProgress: Float, modifier: Modifier,
+    exam: SubjectSummary, summary: BoardSummary?, ringProgress: Float, modifier: Modifier,
     onOpen: () -> Unit, onRename: () -> Unit, onDelete: () -> Unit,
 ) {
-    val color = presetColor(e.name)
+    val color = presetColor(exam.name)
     AppCard(modifier.fillMaxWidth(), onClick = onOpen) {
         Column {
             Row(
@@ -99,9 +113,9 @@ private fun BoardExamCard(
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text(e.name, style = MaterialTheme.typography.titleMedium, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(exam.name, style = MaterialTheme.typography.titleMedium, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
-                        "${e.keys} part${if (e.keys == 1) "" else "s"} · ${e.classes} batch${if (e.classes == 1) "" else "es"}",
+                        "${exam.keys} part${if (exam.keys == 1) "" else "s"} · ${exam.classes} batch${if (exam.classes == 1) "" else "es"}",
                         style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.85f),
                     )
                 }
@@ -113,7 +127,7 @@ private fun BoardExamCard(
                     passed = summary?.passed ?: 0,
                     failed = (summary?.complete ?: 0) - (summary?.passed ?: 0),
                     incomplete = summary?.incomplete ?: 0,
-                    centerText = rate?.let { "${BoardGrading.format(it).removeSuffix(".00").substringBefore('.')}%" } ?: "—",
+                    centerText = boardPassRateLabel(rate),
                     caption = if (rate == null) "no results" else "passed",
                     progress = ringProgress, size = 84.dp, stroke = 9.dp,
                 )
@@ -126,7 +140,7 @@ private fun BoardExamCard(
                         )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        InfoPill("${e.students} examinee${if (e.students == 1) "" else "s"}")
+                        InfoPill("${exam.students} examinee${if (exam.students == 1) "" else "s"}")
                         if (summary != null && summary.examinees > 0) GoodPill("${summary.complete} complete")
                     }
                     if (summary != null && summary.examinees > 0) {

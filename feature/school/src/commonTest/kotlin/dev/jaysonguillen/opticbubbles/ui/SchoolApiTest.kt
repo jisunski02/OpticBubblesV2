@@ -41,10 +41,13 @@ class SchoolApiTest {
     @Test
     fun eachRoleGetsItsOwnToolsAndFacultyGetsNone() {
         assertEquals(
-            listOf(SchoolArea.People, SchoolArea.Teaching, SchoolArea.Corrections, SchoolArea.Releases, SchoolArea.StudentLinks, SchoolArea.Calendar, SchoolArea.Permissions, SchoolArea.Audit),
+            listOf(SchoolArea.People, SchoolArea.Teaching, SchoolArea.Corrections, SchoolArea.Releases, SchoolArea.StudentLinks, SchoolArea.Rechecks, SchoolArea.Calendar, SchoolArea.Permissions, SchoolArea.Audit),
             schoolAreasFor("superadmin"),
         )
-        assertEquals(listOf(SchoolArea.People, SchoolArea.Teaching, SchoolArea.Corrections, SchoolArea.Releases, SchoolArea.StudentLinks), schoolAreasFor("admin"))
+        assertEquals(
+            listOf(SchoolArea.People, SchoolArea.Teaching, SchoolArea.Corrections, SchoolArea.Releases, SchoolArea.StudentLinks, SchoolArea.Rechecks),
+            schoolAreasFor("admin"),
+        )
         assertEquals(emptyList(), schoolAreasFor("student"))
     }
 
@@ -53,6 +56,7 @@ class SchoolApiTest {
         assertEquals(listOf(SchoolArea.StudentLinks), schoolAreasFor("faculty") { false })
         assertEquals(listOf(SchoolArea.StudentLinks), schoolAreasFor("faculty") { it == Capabilities.MANAGE_KEYS }, "making keys needs no school screen: nobody approves them and changes are made in the key itself")
         assertEquals(listOf(SchoolArea.StudentLinks, SchoolArea.Releases), schoolAreasFor("faculty") { it == Capabilities.RELEASE_RESULTS })
+        assertEquals(listOf(SchoolArea.StudentLinks, SchoolArea.Rechecks), schoolAreasFor("faculty") { it == Capabilities.REVIEW_RECHECKS })
         assertTrue(SchoolArea.Calendar !in schoolAreasFor("admin"), "setting up the calendar is the superadmin's")
         assertTrue(SchoolArea.Audit !in schoolAreasFor("admin") && SchoolArea.Permissions !in schoolAreasFor("admin"))
     }
@@ -154,7 +158,7 @@ class SchoolApiTest {
         answers["POST /v1/students/ST1/access-link"] = """{"url":"http://localhost:8080/s/abc","pin":"123456","student":"Ana","issued_at":"2026-12-09T00:00:00Z"}"""
         val school = api()
         val status = school.linkStatus("ST1")
-        assertEquals("Has a link. Opened 3 times, last on 2026-12-05.", linkStatusLine(status))
+        assertEquals(true to 3, status.active to status.viewCount)
         val issued = school.issueLink("ST1")
         assertEquals("http://localhost:8080/s/abc" to "123456", issued.url to issued.pin)
         school.revokeLink("ST1")
@@ -162,12 +166,56 @@ class SchoolApiTest {
         assertEquals("/v1/students/ST1/access-link", seen.last().url.encodedPath)
     }
 
+    private val goodLink = """{"active":true,"issued_at":"2026-12-01T00:00:00Z","view_count":0,"locked":false,"expires_at":"2027-01-10T00:00:00Z","expired":false,"url":"http://localhost:8080/s/good","pin":"111111"}"""
+
     @Test
-    fun theLinkStatusLineReadsPlainly() {
-        assertEquals("No link yet.", linkStatusLine(LinkStatus()))
-        assertEquals("Has a link. Not opened yet.", linkStatusLine(LinkStatus(active = true)))
-        assertEquals("Has a link. Opened 1 time, last on 2026-12-05.", linkStatusLine(LinkStatus(true, viewCount = 1, lastViewedAt = "2026-12-05T08:00:00Z")))
-        assertTrue(linkStatusLine(LinkStatus(active = true, locked = true)).contains("locked"))
+    fun copyLinkGivesTheSameLinkAgainWhileItHasNotExpiredAndMakesNoNewOne() = runTest {
+        answers["GET /v1/students/ST1/access-link"] = goodLink
+        val school = api()
+
+        val copied = school.linkToCopy("ST1")
+
+        assertEquals(CopyableLink("http://localhost:8080/s/good", "111111", madeNew = false), copied)
+        assertTrue(seen.none { it.method == HttpMethod.Post }, "nothing was made: ${seen.map { it.method.value + " " + it.url.encodedPath }}")
+    }
+
+    @Test
+    fun copyLinkChecksWithTheServerAtThatMomentAndMakesANewLinkOnlyWhenItHasExpired() = runTest {
+        answers["GET /v1/students/ST1/access-link"] = """{"active":true,"view_count":2,"locked":false,"expires_at":"2026-12-09T00:00:00Z","expired":true}"""
+        answers["POST /v1/students/ST1/access-link"] = """{"url":"http://localhost:8080/s/fresh","pin":"222222","student":"Ana","issued_at":"2026-12-10T00:00:00Z","expires_at":"2027-01-09T00:00:00Z"}"""
+        val school = api()
+
+        val copied = school.linkToCopy("ST1")
+
+        assertEquals(CopyableLink("http://localhost:8080/s/fresh", "222222", madeNew = true), copied)
+        assertEquals(listOf("GET", "POST"), seen.map { it.method.value }, "it looked first, and only then made one")
+    }
+
+    @Test
+    fun copyLinkMakesOneWhenThereIsNoLinkOrItWasMadeBeforeLinksCouldBeCopied() = runTest {
+        answers["POST /v1/students/ST1/access-link"] = """{"url":"http://localhost:8080/s/fresh","pin":"333333","student":"Ana","issued_at":"2026-12-10T00:00:00Z"}"""
+        for (status in listOf("""{"active":false}""", """{"active":true,"view_count":0,"locked":false,"expired":false}""")) {
+            seen.clear()
+            answers["GET /v1/students/ST1/access-link"] = status
+            assertEquals(true, api().linkToCopy("ST1").madeNew, status)
+        }
+    }
+
+    @Test
+    fun aLinkCanBeCopiedOnlyWhileItIsLiveAndNotExpiredAndTheServerSentIt() {
+        assertTrue(LinkStatus(active = true, url = "u", pin = "p").canCopy)
+        assertTrue(!LinkStatus(active = true, expired = true, url = "u", pin = "p").canCopy)
+        assertTrue(!LinkStatus(active = true).canCopy, "made before links could be copied")
+        assertTrue(!LinkStatus(active = false, url = "u", pin = "p").canCopy)
+    }
+
+    @Test
+    fun theLinkLineIsOneShortSentenceAboutWhetherTheLinkIsGood() {
+        assertEquals("No link yet.", linkLine(LinkStatus()))
+        assertEquals("Expired.", linkLine(LinkStatus(active = true, expired = true)))
+        assertEquals("Make a new link to copy it.", linkLine(LinkStatus(active = true)), "made before links could be copied")
+        assertTrue(linkLine(LinkStatus(active = true, url = "u", pin = "p", expiresAt = "2027-01-10T00:00:00Z")).startsWith("Valid until Jan "))
+        assertEquals("Valid.", linkLine(LinkStatus(active = true, url = "u", pin = "p")))
     }
 
     @Test
@@ -216,16 +264,12 @@ class SchoolApiTest {
     }
 
     @Test
-    fun releasingAndWithdrawingResultsAndSeeingWhatIsReleased() = runTest {
+    fun theReadyKeysAndTheClassesAnExamIsReleasedToAreRead() = runTest {
         answers["GET /v1/subjects/S1/keys"] = """{"keys":[{"id":"K1","name":"Quiz 1","subject":{"id":"S1"},"questions":20,"choices":4}]}"""
         answers["GET /v1/keys/K1/releases"] = """{"releases":[{"class":{"id":"C1","name":"7-Rose"},"released_at":"2026-12-01T00:00:00Z"}]}"""
         val school = api()
         assertEquals(listOf("approved", "locked"), school.readyKeys("S1").let { seen.map { it.url.encodedQuery.removePrefix("status=") } })
         assertEquals(setOf("C1"), school.releasedClasses("K1"))
-        school.releaseTo("K1", "C2")
-        school.withdrawFrom("K1", "C1")
-        assertEquals("""{"class_id":"C2"}""", bodyOf(seen[seen.size - 2]))
-        assertEquals(HttpMethod.Delete to "/v1/keys/K1/releases/C1", seen.last().method to seen.last().url.encodedPath)
     }
 
     @Test

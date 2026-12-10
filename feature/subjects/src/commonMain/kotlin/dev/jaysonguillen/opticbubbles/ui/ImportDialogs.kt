@@ -37,9 +37,8 @@ fun PasteStudentsDialog(
     pickFile: (((String) -> Unit) -> Unit)? = null,
 ) {
     var text by remember { mutableStateOf("") }
-    val have = remember(existing) { existing.map { it.lowercase() }.toSet() }
     val names = StudentList.parse(text)
-    val fresh = names.filter { it.lowercase() !in have }
+    val fresh = studentNamesToAdd(existing, names)
 
     AlertDialog(
         onDismissRequest = onDismiss,

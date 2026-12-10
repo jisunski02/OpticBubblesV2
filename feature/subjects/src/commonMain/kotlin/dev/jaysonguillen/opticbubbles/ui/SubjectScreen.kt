@@ -70,9 +70,9 @@ private val SUBJECT_TABS = listOf(
  * A subject: its classes (7-A, 7-B...) and the answer keys they share. Students and scores live inside a class; a key is made
  * once here and used by every class of the subject.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+/** Makes the subject's store (kept while another screen is on top) and collects it; the screen itself is stateless. */
 @Composable
-fun SubjectScreen(
+fun SubjectHost(
     repo: Repository,
     subjectId: Long,
     subjectName: String,
@@ -85,22 +85,44 @@ fun SubjectScreen(
     message: String? = null,
     onMessageShown: () -> Unit = {},
 ) {
-    val classes by remember(subjectId) { repo.classSummaries(subjectId) }.collectAsState(emptyList())
-    val allKeys by remember(subjectId) { repo.keys(subjectId) }.collectAsState(emptyList())
-    // A key's delete waits a few seconds behind an Undo: the row is hidden at once and only really deleted when the time is up.
-    var hiddenKeys by remember { mutableStateOf(setOf<Long>()) }
-    val keys = allKeys.filter { it.id !in hiddenKeys }
+    val store = rememberScreenStore("subject-$subjectId") { scope ->
+        val repository = SubjectDetailLocalRepository(repo)
+        SubjectDetailStore(
+            subjectId, ObserveSubjectDetail(repository), SetSubjectPassingMark(repository), AddSubjectClass(repository),
+            RenameSubjectClass(repository), DeleteSubjectClass(repository), DeleteSubjectKey(repository), scope,
+        )
+    }
+    val state by store.state.collectAsState()
+    LaunchedEffect(store) { store.onIntent(SubjectDetailIntent.Start) }
+    SubjectScreen(state, store::onIntent, subjectName, tab, onTab, onBack, onOpenClass, onEditKey, onPreviewSheet, message, onMessageShown)
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SubjectScreen(
+    state: SubjectDetailState,
+    onIntent: (SubjectDetailIntent) -> Unit,
+    subjectName: String,
+    tab: Int,
+    onTab: (Int) -> Unit,
+    onBack: () -> Unit,
+    onOpenClass: (ClassSummary) -> Unit,
+    onEditKey: (keyId: Long?) -> Unit,
+    onPreviewSheet: (AnswerKey) -> Unit,
+    message: String? = null,
+    onMessageShown: () -> Unit = {},
+) {
+    val classes = state.classes
+    val keys = state.keys
     // The passing mark this subject's exams use unless their own answer key sets one; null falls back to the app-wide mark.
-    val subjectMark by remember(subjectId) { repo.subjectPassingMark(subjectId) }.collectAsState(null)
+    val subjectMark = state.content.subjectPassingMark
     val appMark = LocalPassingMark.current
-    var settingMark by remember { mutableStateOf(false) }
-    var addingClass by remember { mutableStateOf(false) }
-    var renaming by remember { mutableStateOf<ClassSummary?>(null) }
-    var deleting by remember { mutableStateOf<ClassSummary?>(null) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val listStates = List(2) { rememberLazyListState() }
     LaunchedEffect(message) { if (message != null) { snackbar.showSnackbar(message); onMessageShown() } }
+    // The line is taken out of the state first, so it is shown once even if the screen goes away and comes back.
+    LaunchedEffect(state.notice) { state.notice?.let { notice -> onIntent(SubjectDetailIntent.NoticeShown); scope.launch { snackbar.showSnackbar(notice) } } }
 
     // Deletes still waiting when this screen closes are carried out then, so leaving never undoes one.
     val pending = remember { mutableMapOf<String, () -> Unit>() }
@@ -129,7 +151,7 @@ fun SubjectScreen(
         snackbarHost = { SnackbarHost(snackbar) },
         floatingActionButton = {
             when (tab) {
-                0 -> if (allowed(Capabilities.EDIT_STRUCTURE)) PrimaryFab("Add class", Icons.Rounded.Add) { addingClass = true }
+                0 -> if (allowed(Capabilities.EDIT_STRUCTURE)) PrimaryFab("Add class", Icons.Rounded.Add) { onIntent(SubjectDetailIntent.AskAddClass) }
                 else -> if (allowed(Capabilities.MANAGE_KEYS)) PrimaryFab("New answer key", Icons.Rounded.Add) { onEditKey(null) }
             }
         },
@@ -160,12 +182,12 @@ fun SubjectScreen(
                         }
                         itemsIndexed(classes, key = { _, c -> c.id }) { _, c ->
                             ClassRow(
-                                c, onOpen = { onOpenClass(c) }, onRename = { renaming = c }, onDelete = { deleting = c },
+                                c, onOpen = { onOpenClass(c) }, onRename = { onIntent(SubjectDetailIntent.AskRenameClass(c)) }, onDelete = { onIntent(SubjectDetailIntent.AskDeleteClass(c)) },
                                 modifier = Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null),
                             )
                         }
                     } else {
-                        item { PassingMarkCard(subjectMark, appMark) { settingMark = true } }
+                        item { PassingMarkCard(subjectMark, appMark) { onIntent(SubjectDetailIntent.AskSetMark) } }
                         if (keys.isEmpty()) item {
                             EmptyState(
                                 Icons.Rounded.Checklist, "No answer keys yet",
@@ -178,7 +200,7 @@ fun SubjectScreen(
                                 onEdit = { onEditKey(k.id) },
                                 onPreview = { onPreviewSheet(k) },
                                 onDelete = {
-                                    deferDelete("key ${k.id}", "\"${k.name}\" and its scores deleted", { hiddenKeys += k.id }, { hiddenKeys -= k.id }) { repo.deleteKey(k.id) }
+                                    deferDelete("key ${k.id}", "\"${k.name}\" and its scores deleted", { onIntent(SubjectDetailIntent.HideKey(k.id)) }, { onIntent(SubjectDetailIntent.RestoreKey(k.id)) }) { onIntent(SubjectDetailIntent.DeleteKey(k.id)) }
                                 },
                                 modifier = Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null),
                             )
@@ -189,25 +211,30 @@ fun SubjectScreen(
         }
     }
 
-    if (settingMark) {
-        PassingMarkDialog(
+    when (val dialog = state.dialog) {
+        null -> Unit
+        SubjectDetailDialog.SettingMark -> PassingMarkDialog(
             title = "Default for $subjectName exams",
             current = subjectMark,
             inherited = appMark,
             inheritedNote = "the app default",
-            onSave = { repo.setSubjectPassingMark(subjectId, it); settingMark = false },
-            onDismiss = { settingMark = false },
+            onSave = { mark -> onIntent(SubjectDetailIntent.SaveMark(mark)) },
+            onDismiss = { onIntent(SubjectDetailIntent.Dismiss) },
         )
-    }
-    if (addingClass) NameDialog("New class", label = "Class name", onConfirm = { repo.addClass(subjectId, it); addingClass = false }, onDismiss = { addingClass = false })
-    renaming?.let { c -> NameDialog("Rename class", c.name, label = "Class name", onConfirm = { repo.renameClass(c.id, it); renaming = null }, onDismiss = { renaming = null }) }
-    deleting?.let { c ->
-        ConfirmDialog(
-            "This also deletes its ${c.students} student${if (c.students == 1) "" else "s"} and ${c.scans} saved score${if (c.scans == 1) "" else "s"}. This can't be undone.",
-            title = "Delete \"${c.name}\"?",
-            onConfirm = { repo.deleteClass(c.id); deleting = null },
-            onDismiss = { deleting = null },
+        SubjectDetailDialog.AddingClass -> NameDialog("New class", label = "Class name", onConfirm = { name -> onIntent(SubjectDetailIntent.AddClass(name)) }, onDismiss = { onIntent(SubjectDetailIntent.Dismiss) })
+        is SubjectDetailDialog.RenamingClass -> NameDialog(
+            "Rename class", dialog.schoolClass.name, label = "Class name",
+            onConfirm = { name -> onIntent(SubjectDetailIntent.RenameClass(dialog.schoolClass, name)) }, onDismiss = { onIntent(SubjectDetailIntent.Dismiss) },
         )
+        is SubjectDetailDialog.DeletingClass -> {
+            val schoolClass = dialog.schoolClass
+            ConfirmDialog(
+                "This also deletes its ${schoolClass.students} student${if (schoolClass.students == 1) "" else "s"} and ${schoolClass.scans} saved score${if (schoolClass.scans == 1) "" else "s"}. This can't be undone.",
+                title = "Delete \"${schoolClass.name}\"?",
+                onConfirm = { onIntent(SubjectDetailIntent.DeleteClass(schoolClass)) },
+                onDismiss = { onIntent(SubjectDetailIntent.Dismiss) },
+            )
+        }
     }
 }
 

@@ -36,10 +36,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -56,31 +56,38 @@ import androidx.compose.foundation.text.KeyboardOptions
 import dev.jaysonguillen.opticbubbles.data.Repository
 import dev.jaysonguillen.opticbubbles.data.ScanResult
 import dev.jaysonguillen.opticbubbles.data.Student
-import kotlinx.coroutines.flow.first
+
+/** Makes the naming store for one class and collects it; the screen itself is stateless. [keyFilter] limits it to one exam. */
+@Composable
+fun SheetAssignHost(repo: Repository, classId: Long, keyFilter: Long?, onDone: () -> Unit) {
+    val store = rememberScreenStore("sheetAssign-$classId-$keyFilter") { scope ->
+        val repository = SheetAssignDataRepository(repo)
+        SheetAssignStore(
+            classId, keyFilter, ObserveSheetAssignStudents(repository), ObserveSheetAssignResults(repository), LoadSheetAssignKeyName(repository),
+            LoadSheetNameImage(repository), AssignSheetToStudent(repository), AssignSheetToNewStudent(repository), DeleteScannedSheet(repository), scope,
+        )
+    }
+    val state by store.state.collectAsState()
+    LaunchedEffect(store) { store.onIntent(SheetAssignIntent.Start) }
+    SheetAssignScreen(state, store::onIntent, onDone)
+}
 
 /**
  * Sheets that were scanned without a student ("unassigned"), each with a photo of the name written on it.
- * The teacher says whose each one is. [keyFilter] limits it to one exam; null shows every unassigned sheet.
+ * The teacher says whose each one is.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun AssignScreen(repo: Repository, classId: Long, keyFilter: Long?, onDone: () -> Unit) {
-    val students by remember(classId) { repo.students(classId) }.collectAsState(emptyList())
-    val results by remember(classId) { repo.results(classId) }.collectAsState(emptyList())
-    val unassigned = remember(results, keyFilter) {
-        results.filter { !it.isAssigned && (keyFilter == null || it.keyId == keyFilter) }.sortedWith(compareBy({ it.scannedAt }, { it.id }))
-    }
-    var picking by remember { mutableStateOf<ScanResult?>(null) }
+fun SheetAssignScreen(state: SheetAssignState, onIntent: (SheetAssignIntent) -> Unit, onDone: () -> Unit) {
+    val students = state.students
+    val results = state.results
+    val keyFilter = state.keyFilter
+    val unassigned = state.unassigned
     var showAllMissing by remember { mutableStateOf(false) }
 
-    fun scoredFor(keyId: Long): Set<Long> = results.filter { it.keyId == keyId }.mapNotNull { it.studentId }.toSet()
-    fun latestFor(keyId: Long): Map<Long, ScanResult> = latestScores(results, keyId)
-    fun missingFor(keyId: Long): List<Student> = scoredFor(keyId).let { done -> students.filter { it.id !in done } }
-
-    // Which exam the "who has no score yet" panel is about: the chosen one, or the only one among the sheets.
-    val panelKeyId = keyFilter ?: unassigned.map { it.keyId }.distinct().singleOrNull()
-    val panelKeyName by produceState<String?>(null, panelKeyId) { value = panelKeyId?.let { repo.key(it).first()?.name } }
-    val missing = panelKeyId?.let { missingFor(it) }.orEmpty()
+    val panelKeyId = state.panelKeyId
+    val panelKeyName = state.panelKeyName
+    val missing = state.missing
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -104,6 +111,7 @@ fun AssignScreen(repo: Repository, classId: Long, keyFilter: Long?, onDone: () -
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = padding.calculateTopPadding() + 8.dp, bottom = padding.calculateBottomPadding() + 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            state.problem?.let { problem -> item { Text(problem, color = MaterialTheme.colorScheme.error) } }
             if (panelKeyId != null && students.isNotEmpty()) item {
                 AppCard(container = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.45f), border = null) {
                     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -118,7 +126,7 @@ fun AssignScreen(repo: Repository, classId: Long, keyFilter: Long?, onDone: () -
                         }
                         if (missing.isNotEmpty()) {
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                for (s in if (showAllMissing) missing else missing.take(8)) InfoPill(s.name)
+                                for (missingStudent in if (showAllMissing) missing else missing.take(8)) InfoPill(missingStudent.name)
                                 if (!showAllMissing && missing.size > 8) {
                                     PlusMore(onClick = { showAllMissing = true }, text = "+${missing.size - 8} more")
                                 }
@@ -139,36 +147,32 @@ fun AssignScreen(repo: Repository, classId: Long, keyFilter: Long?, onDone: () -
             if (unassigned.isEmpty()) item {
                 EmptyState(Icons.Rounded.CheckCircle, "All sheets are named", "Every scanned sheet now belongs to a student.")
             }
-            itemsIndexed(unassigned, key = { _, it -> it.id }) { index, r ->
-                val missingHere = missingFor(r.keyId)
-                val onlyOne = unassigned.count { it.keyId == r.keyId } == 1 && missingHere.size == 1
+            itemsIndexed(unassigned, key = { _, sheet -> sheet.id }) { _, sheet ->
                 SheetCard(
-                    repo, r,
+                    sheet,
+                    nameImage = state.nameImages[sheet.id],
                     showKey = keyFilter == null && panelKeyId == null,
-                    suggestion = if (onlyOne) missingHere.single() else null,
-                    onAssign = { repo.assignResult(r.id, it.id) },
-                    onChoose = { picking = r },
-                    onDelete = { repo.deleteResult(r.id) },
+                    suggestion = suggestedOwner(sheet, unassigned, studentsWithoutScore(students, results, sheet.keyId)),
+                    onLoadNameImage = { onIntent(SheetAssignIntent.LoadNameImage(sheet.id)) },
+                    onAssign = { onIntent(SheetAssignIntent.Assign(sheet.id, it)) },
+                    onChoose = { onIntent(SheetAssignIntent.Choose(sheet)) },
+                    onDelete = { onIntent(SheetAssignIntent.Delete(sheet.id)) },
                     modifier = Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null),
                 )
             }
         }
     }
 
-    picking?.let { r ->
+    state.choosing?.let { sheet ->
         StudentPickerDialog(
             students = students,
-            existing = latestFor(r.keyId),
-            onPick = { repo.assignResult(r.id, it.id); picking = null },
-            onAddNew = { name -> repo.assignResult(r.id, repo.addStudent(classId, name)); picking = null },
-            onDismiss = { picking = null },
+            existing = latestScores(results, sheet.keyId),
+            onPick = { onIntent(SheetAssignIntent.PickStudent(it)) },
+            onAddNew = { name -> onIntent(SheetAssignIntent.AddNewStudent(name)) },
+            onDismiss = { onIntent(SheetAssignIntent.CloseChooser) },
         )
     }
 }
-
-/** Each student's latest score for this exam, so a picker can say who already has one. */
-internal fun latestScores(results: List<ScanResult>, keyId: Long): Map<Long, ScanResult> =
-    results.filter { it.keyId == keyId && it.studentId != null }.groupBy { it.studentId!! }.mapValues { (_, rows) -> rows.maxBy { it.scannedAt } }
 
 @Composable
 private fun PlusMore(onClick: () -> Unit, text: String) {
@@ -182,24 +186,26 @@ private fun PlusMore(onClick: () -> Unit, text: String) {
 
 @Composable
 private fun SheetCard(
-    repo: Repository,
-    r: ScanResult,
+    sheet: ScanResult,
+    nameImage: ByteArray?,
     showKey: Boolean,
     suggestion: Student?,
+    onLoadNameImage: () -> Unit,
     onAssign: (Student) -> Unit,
     onChoose: () -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier,
 ) {
-    val photo by produceState<ImageBitmap?>(null, r.id) { value = if (r.hasNameImage) repo.nameImage(r.id)?.let(::decodeImage) else null }
+    LaunchedEffect(sheet.id) { if (sheet.hasNameImage) onLoadNameImage() }
+    val photo = remember(nameImage) { nameImage?.let(::decodeImage) }
     AppCard(modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                ScoreRing(r.score, r.total, size = 52.dp, stroke = 6.dp, big = false, passingMark = r.passingMark)
+                ScoreRing(sheet.score, sheet.total, size = 52.dp, stroke = 6.dp, big = false, passingMark = sheet.passingMark)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("${r.score} of ${r.total}", style = MaterialTheme.typography.titleMedium)
+                    Text("${sheet.score} of ${sheet.total}", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        listOfNotNull(r.scanNo?.let { "Sheet #$it" }, if (showKey) r.keyName else null).joinToString(" · ").ifEmpty { "Scanned sheet" },
+                        listOfNotNull(sheet.scanNo?.let { "Sheet #$it" }, if (showKey) sheet.keyName else null).joinToString(" · ").ifEmpty { "Scanned sheet" },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -216,7 +222,7 @@ private fun SheetCard(
                     Image(shown, "The name written on the sheet", contentScale = ContentScale.FillWidth, modifier = Modifier.fillMaxWidth())
                 } else {
                     Text(
-                        if (r.hasNameImage) "…" else "No name photo for this sheet",
+                        if (sheet.hasNameImage) "…" else "No name photo for this sheet",
                         Modifier.padding(24.dp),
                         style = MaterialTheme.typography.bodyMedium,
                         color = Color(0xFF6B6F85),
@@ -255,9 +261,9 @@ fun StudentPickerDialog(
     dismissOnClickOutside: Boolean = true,
 ) {
     var query by remember { mutableStateOf("") }
-    val q = query.trim()
-    val shown = students.filter { q.isEmpty() || it.name.contains(q, ignoreCase = true) }.sortedBy { it.id in existing }
-    val exact = students.any { it.name.equals(q, ignoreCase = true) }
+    val trimmedQuery = query.trim()
+    val shown = students.filter { trimmedQuery.isEmpty() || it.name.contains(trimmedQuery, ignoreCase = true) }.sortedBy { it.id in existing }
+    val exact = students.any { it.name.equals(trimmedQuery, ignoreCase = true) }
     // A signed-in person picks from the school's students; new ones are added by an admin.
     val mayAddNew = allowed(Capabilities.EDIT_STRUCTURE)
 
@@ -275,28 +281,28 @@ fun StudentPickerDialog(
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
                 )
                 LazyColumn(Modifier.heightIn(max = 340.dp)) {
-                    if (mayAddNew && q.isNotEmpty() && !exact) item {
+                    if (mayAddNew && trimmedQuery.isNotEmpty() && !exact) item {
                         Row(
-                            Modifier.fillMaxWidth().clickable { onAddNew(q) }.padding(vertical = 12.dp),
+                            Modifier.fillMaxWidth().clickable { onAddNew(trimmedQuery) }.padding(vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(14.dp),
                         ) {
                             Icon(Icons.Rounded.Add, null, Modifier.size(36.dp).padding(6.dp), tint = MaterialTheme.colorScheme.primary)
-                            Text("Add “$q” as a new student", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                            Text("Add “$trimmedQuery” as a new student", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
                         }
                     }
-                    if (shown.isEmpty() && q.isEmpty()) item {
+                    if (shown.isEmpty() && trimmedQuery.isEmpty()) item {
                         Text("No students yet. Type a name above to add the first one.", Modifier.padding(vertical = 12.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    items(shown, key = { it.id }) { s ->
-                        val had = existing[s.id]
+                    items(shown, key = { it.id }) { student ->
+                        val had = existing[student.id]
                         Row(
-                            Modifier.fillMaxWidth().clickable { onPick(s) }.padding(vertical = 8.dp),
+                            Modifier.fillMaxWidth().clickable { onPick(student) }.padding(vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(14.dp),
                         ) {
-                            Avatar(s.name, size = 36.dp)
-                            Text(s.name, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                            Avatar(student.name, size = 36.dp)
+                            Text(student.name, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
                             if (had != null) Text("Has ${had.score}/${had.total}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }

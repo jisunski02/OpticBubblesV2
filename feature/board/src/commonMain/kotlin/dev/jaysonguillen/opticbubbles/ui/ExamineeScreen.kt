@@ -30,6 +30,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -51,44 +52,48 @@ import dev.jaysonguillen.opticbubbles.data.Repository
 import dev.jaysonguillen.opticbubbles.ui.theme.BoardGradient
 import dev.jaysonguillen.opticbubbles.ui.theme.status
 
+/** Makes the examinee store and collects it; the screen itself is stateless. */
+@Composable
+fun ExamineeHost(repo: Repository, subjectId: Long, studentId: Long, onBack: () -> Unit) {
+    val store = rememberScreenStore("examinee") { scope ->
+        val repository = ExamineeDatabaseRepository(repo)
+        ExamineeStore(subjectId, studentId, ObserveExaminee(repository), SetExamineeNumber(repository), scope)
+    }
+    val state by store.state.collectAsState()
+    LaunchedEffect(store) { store.onIntent(ExamineeIntent.Start) }
+    ExamineeScreen(state, store::onIntent, onBack)
+}
+
 /**
  * One examinee's board result: a gauge of the general average against what is needed, each part's rating against its
  * minimum and what it adds to the average, why they passed or didn't, and a "What if…" to try other ratings.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ExamineeScreen(repo: Repository, subjectId: Long, studentId: Long, onBack: () -> Unit) {
-    val rule by remember(subjectId) { repo.boardRule(subjectId) }.collectAsState(BoardRule())
-    val parts by remember(subjectId) { repo.boardParts(subjectId) }.collectAsState(emptyList())
-    val student by remember(studentId) { repo.student(studentId) }.collectAsState(null)
-    val batches by remember(subjectId) { repo.classSummaries(subjectId) }.collectAsState(emptyList())
-    val results by remember(subjectId) { repo.resultsOfSubject(subjectId) }.collectAsState(emptyList())
-    var editingNo by remember { mutableStateOf(false) }
+fun ExamineeScreen(state: ExamineeState, onIntent: (ExamineeIntent) -> Unit, onBack: () -> Unit) {
+    val view = state.view
+    val rule = view?.rule ?: BoardRule()
+    val parts = view?.parts.orEmpty()
+    val outcome = view?.outcome
+    val student = view?.student
+    val tried = state.tried
     val sweep by animatedFraction(1f, millis = 1000)
     val grow by animatedFraction(1f, millis = 800, delayMillis = 120)
     val haptic = LocalHapticFeedback.current
-    // What-if: a rating tried for some parts, by part, and the part whose slider is showing.
-    val tried = remember { mutableStateMapOf<Long, Float>() }
-    var picked by remember { mutableStateOf<Long?>(null) }
-
-    val s = student
-    val outcome = remember(rule, parts, s, batches, results) {
-        s?.let { BoardGrading.evaluate(rule, it, batches.firstOrNull { b -> b.id == it.classId }?.name.orEmpty(), parts, BoardGrading.latestByStudentAndPart(results)) }
-    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             OpticTopBar(
-                s?.name ?: "Examinee",
-                subtitle = listOfNotNull(s?.examineeNo?.takeIf { it.isNotBlank() }, outcome?.className?.takeIf { it.isNotBlank() }).joinToString(" · ").ifEmpty { null },
+                student?.name ?: "Examinee",
+                subtitle = listOfNotNull(student?.examineeNo?.takeIf { it.isNotBlank() }, outcome?.className?.takeIf { it.isNotBlank() }).joinToString(" · ").ifEmpty { null },
                 onBack = onBack, brush = BoardGradient,
-                actions = { if (s != null) IconButton(onClick = { editingNo = true }) { Icon(Icons.Rounded.Edit, contentDescription = "Edit the examinee number", tint = Color.White) } },
+                actions = { if (student != null) IconButton(onClick = { onIntent(ExamineeIntent.AskEditNumber) }) { Icon(Icons.Rounded.Edit, contentDescription = "Edit the examinee number", tint = Color.White) } },
             )
         },
     ) { padding ->
         val o = outcome ?: return@Scaffold
-        val sim = BoardGrading.simulate(rule, parts, o, tried.mapValues { it.value.toDouble() })
+        val sim = examineeSimulation(view!!, tried, o)
         val changed = tried.isNotEmpty()
         val shownStatus = if (changed) sim.status else o.status
         val shownAverage = if (changed) sim.average else o.average
@@ -122,7 +127,7 @@ fun ExamineeScreen(repo: Repository, subjectId: Long, studentId: Long, onBack: (
                             }
                         }
                         Text(
-                            if (changed) "With these ratings: " + whatIfSentence(rule, sim) else BoardGrading.explain(rule, o),
+                            if (changed) "With these ratings: " + examineeWhatIfSentence(rule, sim) else BoardGrading.explain(rule, o),
                             style = MaterialTheme.typography.bodyMedium,
                         )
                     }
@@ -131,9 +136,9 @@ fun ExamineeScreen(repo: Repository, subjectId: Long, studentId: Long, onBack: (
             item { Text("Parts", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 4.dp)) }
             val shares = BoardGrading.shares(parts.map { it.weight })
             val totalWeight = parts.sumOf { it.weight.coerceAtLeast(1) }.coerceAtLeast(1)
-            items(o.ratings.size, key = { o.ratings[it].part.keyId }) { i ->
-                val rating = o.ratings[i]
-                val color = partColor(i)
+            items(o.ratings.size, key = { o.ratings[it].part.keyId }) { ratingIndex ->
+                val rating = o.ratings[ratingIndex]
+                val color = partColor(ratingIndex)
                 val shownPct = tried[rating.part.keyId]?.toDouble() ?: rating.percent
                 val below = shownPct != null && shownPct + BoardGrading.EPSILON < rating.part.minimum
                 AppCard(Modifier.fillMaxWidth()) {
@@ -173,46 +178,32 @@ fun ExamineeScreen(repo: Repository, subjectId: Long, studentId: Long, onBack: (
                                 Text("What if…", style = MaterialTheme.typography.titleMedium)
                                 Text("Pick a part and slide its rating to see the result change. Nothing is saved.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            if (changed) TextButton(onClick = { tried.clear(); picked = null }) { Icon(Icons.Rounded.Refresh, null, Modifier.size(18.dp)); Text(" Reset") }
+                            if (changed) TextButton(onClick = { onIntent(ExamineeIntent.ResetTried) }) { Icon(Icons.Rounded.Refresh, null, Modifier.size(18.dp)); Text(" Reset") }
                         }
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            parts.forEachIndexed { i, part ->
-                                FilterChip(picked == part.keyId, { picked = if (picked == part.keyId) null else part.keyId }, label = { Text(part.name) }, colors = brandChipColors())
+                            parts.forEach { part ->
+                                FilterChip(state.pickedPart == part.keyId, { onIntent(ExamineeIntent.PickPart(part.keyId)) }, label = { Text(part.name) }, colors = brandChipColors())
                             }
                         }
-                        val pickedPart = parts.firstOrNull { it.keyId == picked }
+                        val pickedPart = parts.firstOrNull { it.keyId == state.pickedPart }
                         if (pickedPart != null) {
-                            val now = tried[pickedPart.keyId] ?: o.ratings.first { it.part.keyId == pickedPart.keyId }.percent?.toFloat() ?: pickedPart.minimum.toFloat()
+                            val now = examineeSliderStart(tried, pickedPart, o)
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text("${pickedPart.name} rating", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                                 Text("${now.toInt()}%", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.primary)
                             }
-                            Slider(now, { if (it.toInt() != now.toInt()) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); tried[pickedPart.keyId] = it }, valueRange = 0f..100f)
+                            Slider(now, { if (it.toInt() != now.toInt()) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onIntent(ExamineeIntent.TryRating(pickedPart.keyId, it)) }, valueRange = 0f..100f)
                         }
                         // Still to come after whatever has been tried, so the hint follows the slider.
-                        BoardGrading.neededInMissingParts(rule, parts, sim.ratings)?.let { need ->
-                            val names = sim.ratings.filter { it.second == null }.joinToString(" and ") { it.first.name }
-                            Text(
-                                if (need > 100.0 + 1e-9) "Passing is no longer possible: even a perfect score in $names would leave the average short."
-                                else "To pass, they need about ${BoardGrading.format(need)}% in $names.",
-                                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary,
-                            )
+                        examineeNeedText(rule, parts, sim)?.let { needText ->
+                            Text(needText, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
                         }
                     }
                 }
             }
         }
     }
-    if (editingNo && s != null) NameDialog("Examinee number", s.examineeNo, label = "Seat or ID number", onConfirm = { repo.setExamineeNo(s.id, it.trim()); editingNo = false }, onDismiss = { editingNo = false })
-}
-
-private fun whatIfSentence(rule: BoardRule, sim: BoardGrading.Simulation): String {
-    val avg = BoardGrading.format(sim.average)
-    return when (sim.status) {
-        BoardStatus.PASSED -> "the general average would be $avg%, reaching the required ${rule.generalAverage}%, with every part at or above its minimum."
-        BoardStatus.FAILED_AVERAGE -> "the general average would be $avg%, still below the required ${rule.generalAverage}%."
-        BoardStatus.FAILED_PART -> "the general average would be $avg%, enough, but a part would be below its minimum."
-        BoardStatus.FAILED_BOTH -> "the general average would be $avg%, short, and a part would be below its minimum."
-        BoardStatus.INCOMPLETE -> "the general average so far would be $avg%, with parts still to scan."
+    if (state.editingNumber && student != null) {
+        NameDialog("Examinee number", student.examineeNo, label = "Seat or ID number", onConfirm = { onIntent(ExamineeIntent.SaveNumber(it)) }, onDismiss = { onIntent(ExamineeIntent.DismissEditNumber) })
     }
 }

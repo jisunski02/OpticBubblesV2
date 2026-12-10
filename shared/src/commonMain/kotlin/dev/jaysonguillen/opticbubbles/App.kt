@@ -46,8 +46,8 @@ import dev.jaysonguillen.opticbubbles.network.Access
 import dev.jaysonguillen.opticbubbles.network.SessionManager
 import dev.jaysonguillen.opticbubbles.network.SessionState
 import dev.jaysonguillen.opticbubbles.network.access
-import dev.jaysonguillen.opticbubbles.ui.BlockedScreen
-import dev.jaysonguillen.opticbubbles.ui.SignInScreen
+import dev.jaysonguillen.opticbubbles.ui.BlockedHost
+import dev.jaysonguillen.opticbubbles.ui.SignInHost
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.ui.Alignment
@@ -65,26 +65,28 @@ import dev.jaysonguillen.opticbubbles.ui.SchoolDownload
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import kotlin.time.Clock
-import dev.jaysonguillen.opticbubbles.ui.AccountScreen
+import dev.jaysonguillen.opticbubbles.ui.AccountHost
 import dev.jaysonguillen.opticbubbles.navigation.StudentLinksRoute
-import dev.jaysonguillen.opticbubbles.ui.StudentLinksScreen
+import dev.jaysonguillen.opticbubbles.ui.StudentLinksHost
 import dev.jaysonguillen.opticbubbles.navigation.PeopleRoute
 import dev.jaysonguillen.opticbubbles.navigation.PermissionsRoute
 import dev.jaysonguillen.opticbubbles.navigation.SchoolRoute
-import dev.jaysonguillen.opticbubbles.ui.PeopleScreen
-import dev.jaysonguillen.opticbubbles.ui.PermissionsScreen
+import dev.jaysonguillen.opticbubbles.ui.PeopleHost
+import dev.jaysonguillen.opticbubbles.ui.PermissionsHost
 import dev.jaysonguillen.opticbubbles.ui.SchoolApi
 import dev.jaysonguillen.opticbubbles.ui.SchoolArea
 import dev.jaysonguillen.opticbubbles.ui.SchoolHubScreen
 import dev.jaysonguillen.opticbubbles.ui.areasFor
-import dev.jaysonguillen.opticbubbles.ui.TeachingScreen
-import dev.jaysonguillen.opticbubbles.ui.CorrectionsScreen
-import dev.jaysonguillen.opticbubbles.ui.ReleasesScreen
-import dev.jaysonguillen.opticbubbles.ui.CalendarScreen
-import dev.jaysonguillen.opticbubbles.ui.AuditScreen
+import dev.jaysonguillen.opticbubbles.ui.TeachingHost
+import dev.jaysonguillen.opticbubbles.ui.CorrectionsHost
+import dev.jaysonguillen.opticbubbles.ui.ReleasesHost
+import dev.jaysonguillen.opticbubbles.ui.RechecksHost
+import dev.jaysonguillen.opticbubbles.ui.CalendarHost
+import dev.jaysonguillen.opticbubbles.ui.AuditHost
 import dev.jaysonguillen.opticbubbles.navigation.TeachingRoute
 import dev.jaysonguillen.opticbubbles.navigation.CorrectionsRoute
 import dev.jaysonguillen.opticbubbles.navigation.ReleasesRoute
+import dev.jaysonguillen.opticbubbles.navigation.RechecksRoute
 import dev.jaysonguillen.opticbubbles.navigation.CalendarRoute
 import dev.jaysonguillen.opticbubbles.navigation.AuditRoute
 import dev.jaysonguillen.opticbubbles.navigation.ExamineeRoute
@@ -101,27 +103,27 @@ import dev.jaysonguillen.opticbubbles.navigation.SubjectRoute
 import dev.jaysonguillen.opticbubbles.navigation.SubjectsRoute
 import dev.jaysonguillen.opticbubbles.sheet.SheetHeader
 import dev.jaysonguillen.opticbubbles.sheet.SheetSpec
-import dev.jaysonguillen.opticbubbles.ui.AnalysisScreen
-import dev.jaysonguillen.opticbubbles.ui.AssignScreen
-import dev.jaysonguillen.opticbubbles.ui.BoardExamScreen
-import dev.jaysonguillen.opticbubbles.ui.BoardExamsScreen
-import dev.jaysonguillen.opticbubbles.ui.BoardPresetEditorScreen
-import dev.jaysonguillen.opticbubbles.ui.BoardPresetsScreen
-import dev.jaysonguillen.opticbubbles.ui.BoardSetupScreen
-import dev.jaysonguillen.opticbubbles.ui.ClassScreen
-import dev.jaysonguillen.opticbubbles.ui.DataScreen
+import dev.jaysonguillen.opticbubbles.ui.AnalysisHost
+import dev.jaysonguillen.opticbubbles.ui.SheetAssignHost
+import dev.jaysonguillen.opticbubbles.ui.BoardExamHost
+import dev.jaysonguillen.opticbubbles.ui.BoardExamsHost
+import dev.jaysonguillen.opticbubbles.ui.BoardPresetEditorHost
+import dev.jaysonguillen.opticbubbles.ui.BoardPresetsHost
+import dev.jaysonguillen.opticbubbles.ui.BoardSetupHost
+import dev.jaysonguillen.opticbubbles.ui.ClassHost
+import dev.jaysonguillen.opticbubbles.ui.BackupHost
 import dev.jaysonguillen.opticbubbles.ui.DataTransfer
-import dev.jaysonguillen.opticbubbles.ui.ExamineeScreen
-import dev.jaysonguillen.opticbubbles.ui.GeneratorScreen
-import dev.jaysonguillen.opticbubbles.ui.KeyEditorScreen
+import dev.jaysonguillen.opticbubbles.ui.ExamineeHost
+import dev.jaysonguillen.opticbubbles.ui.GeneratorHost
+import dev.jaysonguillen.opticbubbles.ui.KeyEditorHost
 import dev.jaysonguillen.opticbubbles.ui.LocalPassingMark
 import dev.jaysonguillen.opticbubbles.ui.LocalSheetHeader
-import dev.jaysonguillen.opticbubbles.ui.NameSheetDialog
+import dev.jaysonguillen.opticbubbles.ui.NameSheetHost
 import dev.jaysonguillen.opticbubbles.ui.ResultAnnotator
-import dev.jaysonguillen.opticbubbles.ui.ResultImageScreen
-import dev.jaysonguillen.opticbubbles.ui.ReviewScreen
+import dev.jaysonguillen.opticbubbles.ui.ResultImageHost
+import dev.jaysonguillen.opticbubbles.ui.ScanReviewHost
 import dev.jaysonguillen.opticbubbles.ui.ScanCapture
-import dev.jaysonguillen.opticbubbles.ui.ScanSetupScreen
+import dev.jaysonguillen.opticbubbles.ui.ScanSetupHost
 import dev.jaysonguillen.opticbubbles.ui.ScannerRequest
 import dev.jaysonguillen.opticbubbles.ui.ScannerScreen
 import dev.jaysonguillen.opticbubbles.ui.SheetExporter
@@ -132,10 +134,10 @@ import dev.jaysonguillen.opticbubbles.ui.keyShading
 import dev.jaysonguillen.opticbubbles.ui.KeyFacultyAccess
 import dev.jaysonguillen.opticbubbles.ui.SchoolKeyEdit
 import dev.jaysonguillen.opticbubbles.ui.Capabilities
-import dev.jaysonguillen.opticbubbles.ui.SheetSettingsScreen
-import dev.jaysonguillen.opticbubbles.ui.StudentScreen
-import dev.jaysonguillen.opticbubbles.ui.SubjectScreen
-import dev.jaysonguillen.opticbubbles.ui.SubjectsScreen
+import dev.jaysonguillen.opticbubbles.ui.SheetSettingsHost
+import dev.jaysonguillen.opticbubbles.ui.StudentHost
+import dev.jaysonguillen.opticbubbles.ui.SubjectHost
+import dev.jaysonguillen.opticbubbles.ui.SubjectsHost
 import dev.jaysonguillen.opticbubbles.ui.theme.OpticTheme
 import kotlinx.coroutines.flow.first
 
@@ -214,11 +216,11 @@ fun App(
                     return@Surface
                 }
                 if (sessionState is SessionState.SignedOut) {
-                    SignInScreen(session)
+                    SignInHost(session)
                     return@Surface
                 }
                 if (access is Access.Blocked) {
-                    BlockedScreen(access.reason, session)
+                    BlockedHost(access.reason, session)
                     return@Surface
                 }
                 val navController = rememberNavController()
@@ -255,7 +257,7 @@ fun App(
                     popExitTransition = { if (cameraInvolved()) ExitTransition.None else slideOutHorizontally(tween(SLIDE_MS)) { it / 6 } + fadeOut(tween(160)) },
                 ) {
                     composable<SubjectsRoute> {
-                        SubjectsScreen(
+                        SubjectsHost(
                             repo,
                             onOpen = { subjectTab = 0; push(SubjectRoute(it.id, it.name)) },
                             onGenerator = { push(GeneratorRoute) },
@@ -268,7 +270,7 @@ fun App(
                             message = message, onMessageShown = { message = null },
                         )
                     }
-                    composable<DataRoute> { DataScreen(transfer, onBack = ::pop) }
+                    composable<DataRoute> { BackupHost(transfer, onBack = ::pop) }
                     composable<SchoolRoute> {
                         val role = schoolRole ?: ""
                         SchoolHubScreen(role, schoolAreas, (sessionState as? SessionState.SignedIn)?.account?.school?.name ?: "School", onOpen = { area ->
@@ -279,32 +281,34 @@ fun App(
                                 SchoolArea.Teaching -> TeachingRoute
                                 SchoolArea.Corrections -> CorrectionsRoute
                                 SchoolArea.Releases -> ReleasesRoute
+                                SchoolArea.Rechecks -> RechecksRoute
                                 SchoolArea.Calendar -> CalendarRoute
                                 SchoolArea.Audit -> AuditRoute
                             })
                         }, onBack = ::pop)
                     }
-                    composable<PeopleRoute> { PeopleScreen(schoolApi, schoolRole ?: "", (sessionState as? SessionState.SignedIn)?.account?.user?.id ?: "", onBack = ::pop) }
-                    composable<TeachingRoute> { TeachingScreen(schoolApi, onBack = ::pop) }
-                    composable<CorrectionsRoute> { CorrectionsScreen(schoolApi, onBack = ::pop) }
-                    composable<ReleasesRoute> { ReleasesScreen(schoolApi, onBack = ::pop) }
-                    composable<CalendarRoute> { CalendarScreen(schoolApi, onBack = ::pop) }
-                    composable<AuditRoute> { AuditScreen(schoolApi, onBack = ::pop) }
-                    composable<StudentLinksRoute> { StudentLinksScreen(schoolApi, onBack = ::pop) }
-                    composable<PermissionsRoute> { PermissionsScreen(schoolApi, onBack = ::pop) }
-                    composable<AccountRoute> { AccountScreen(session, repo, onBack = ::pop) }
-                    composable<SheetSettingsRoute> { SheetSettingsScreen(repo, onBack = ::pop) }
+                    composable<PeopleRoute> { PeopleHost(schoolApi, schoolRole ?: "", (sessionState as? SessionState.SignedIn)?.account?.user?.id ?: "", onBack = ::pop) }
+                    composable<TeachingRoute> { TeachingHost(schoolApi, onBack = ::pop) }
+                    composable<CorrectionsRoute> { CorrectionsHost(schoolApi, onBack = ::pop) }
+                    composable<ReleasesRoute> { ReleasesHost(schoolApi, onBack = ::pop) }
+                    composable<RechecksRoute> { RechecksHost(schoolApi, canChangeRules = schoolRole == "admin" || schoolRole == "superadmin", onBack = ::pop) }
+                    composable<CalendarRoute> { CalendarHost(schoolApi, onBack = ::pop) }
+                    composable<AuditRoute> { AuditHost(schoolApi, onBack = ::pop) }
+                    composable<StudentLinksRoute> { StudentLinksHost(schoolApi, onBack = ::pop) }
+                    composable<PermissionsRoute> { PermissionsHost(schoolApi, onBack = ::pop) }
+                    composable<AccountRoute> { AccountHost(session, repo, onBack = ::pop) }
+                    composable<SheetSettingsRoute> { SheetSettingsHost(repo, onBack = ::pop) }
                     composable<BoardExamsRoute> {
-                        BoardExamsScreen(repo, onOpen = { boardTab = 0; push(BoardExamRoute(it.id, it.name)) }, onNew = { push(BoardSetupRoute) }, onBack = ::pop)
+                        BoardExamsHost(repo, onOpen = { boardTab = 0; push(BoardExamRoute(it.id, it.name)) }, onNew = { push(BoardSetupRoute) }, onBack = ::pop)
                     }
                     composable<BoardPresetsRoute> {
-                        BoardPresetsScreen(repo, onEdit = { push(BoardPresetEditorRoute(it)) }, onBack = ::pop)
+                        BoardPresetsHost(repo, onEdit = { push(BoardPresetEditorRoute(it)) }, onBack = ::pop)
                     }
                     composable<BoardPresetEditorRoute> { entry ->
-                        BoardPresetEditorScreen(repo, entry.toRoute<BoardPresetEditorRoute>().id, onBack = ::pop)
+                        BoardPresetEditorHost(repo, entry.toRoute<BoardPresetEditorRoute>().id, onBack = ::pop)
                     }
                     composable<BoardSetupRoute> {
-                        BoardSetupScreen(
+                        BoardSetupHost(
                             repo,
                             onManagePresets = { push(BoardPresetsRoute) },
                             // The new exam replaces the setup screen, so back from it returns to the list.
@@ -317,7 +321,7 @@ fun App(
                     }
                     composable<BoardExamRoute> { entry ->
                         val route = entry.toRoute<BoardExamRoute>()
-                        BoardExamScreen(
+                        BoardExamHost(
                             repo, route.id, route.name, boardTab, { boardTab = it },
                             onBack = ::pop,
                             onOpenBatch = { classTab = 0; push(ClassRoute(route.id, it.id, route.name, it.name, board = true)) },
@@ -329,11 +333,11 @@ fun App(
                     }
                     composable<ExamineeRoute> { entry ->
                         val route = entry.toRoute<ExamineeRoute>()
-                        ExamineeScreen(repo, route.subjectId, route.studentId, onBack = ::pop)
+                        ExamineeHost(repo, route.subjectId, route.studentId, onBack = ::pop)
                     }
                     composable<StudentRoute> { entry ->
                         val route = entry.toRoute<StudentRoute>()
-                        StudentScreen(
+                        StudentHost(
                             repo, route.classId, route.studentId, route.name,
                             onOpenResult = {
                                 push(ResultImageRoute(it.id, "${it.studentName} · ${it.score}/${it.total}", shareNameFor(it.studentName, it.keyName, it.score, it.total), it.keyId, it.answers, it.studentName))
@@ -343,14 +347,14 @@ fun App(
                     }
                     composable<AnalysisRoute> { entry ->
                         val route = entry.toRoute<AnalysisRoute>()
-                        AnalysisScreen(repo, route.subjectId, route.classId, route.keyId, onBack = ::pop)
+                        AnalysisHost(repo, route.subjectId, route.classId, route.keyId, onBack = ::pop)
                     }
                     composable<GeneratorRoute> {
-                        GeneratorScreen(exporter, onPreview = { spec, name -> push(SheetPreviewRoute(spec.questions, spec.choices, name)) }, onSettings = { push(SheetSettingsRoute) }, onBack = ::pop)
+                        GeneratorHost(exporter, onPreview = { spec, name -> push(SheetPreviewRoute(spec.questions, spec.choices, name)) }, onSettings = { push(SheetSettingsRoute) }, onBack = ::pop)
                     }
                     composable<SubjectRoute> { entry ->
                         val route = entry.toRoute<SubjectRoute>()
-                        SubjectScreen(
+                        SubjectHost(
                             repo, route.id, route.name, subjectTab, { subjectTab = it },
                             onBack = ::pop,
                             onOpenClass = { classTab = 0; push(ClassRoute(route.id, it.id, route.name, it.name)) },
@@ -361,7 +365,7 @@ fun App(
                     }
                     composable<ClassRoute> { entry ->
                         val route = entry.toRoute<ClassRoute>()
-                        ClassScreen(
+                        ClassHost(
                             repo, route.subjectId, route.classId, route.subjectName, route.className, classTab, { classTab = it },
                             onBack = ::pop,
                             onScan = { push(ScanSetupRoute(route.subjectId, route.classId)) },
@@ -384,7 +388,7 @@ fun App(
                         val canChange by produceState<Boolean?>(null, route.keyId, role) {
                             value = if (schoolKey && route.keyId != null && role == "faculty") KeyPublisher(session, repo).canChange(route.keyId) else null
                         }
-                        KeyEditorScreen(
+                        KeyEditorHost(
                             repo, route.subjectId, route.keyId, exporter, board = route.board,
                             onPreview = { spec, name, answers -> push(SheetPreviewRoute(spec.questions, spec.choices, name, answers)) },
                             onClose = ::pop,
@@ -416,7 +420,7 @@ fun App(
                     }
                     composable<ScanSetupRoute> { entry ->
                         val route = entry.toRoute<ScanSetupRoute>()
-                        ScanSetupScreen(
+                        ScanSetupHost(
                             repo, route.subjectId, route.classId,
                             onStart = { student, key -> savedInBatch = 0; unnamedInBatch = 0; push(ScanRoute(route.subjectId, route.classId, student, key)) },
                             onBack = ::pop,
@@ -441,7 +445,7 @@ fun App(
                                         }
                                     },
                                     naming = { capture, scanNo, onChosen, onRescan ->
-                                        NameSheetDialog(repo, route.classId, k, capture, scanNo, onChosen, onRescan)
+                                        NameSheetHost(repo, route.classId, k, capture, scanNo, onChosen, onRescan)
                                     },
                                     onSaveSheet = { capture, scanNo, studentId ->
                                         // A sheet that can't be drawn on still saves its score.
@@ -467,11 +471,11 @@ fun App(
                     }
                     composable<AssignRoute> { entry ->
                         val route = entry.toRoute<AssignRoute>()
-                        AssignScreen(repo, route.classId, route.keyId, onDone = { classTab = 1; pop() })
+                        SheetAssignHost(repo, route.classId, route.keyId, onDone = { classTab = 1; pop() })
                     }
                     composable<ResultImageRoute> { entry ->
                         val route = entry.toRoute<ResultImageRoute>()
-                        ResultImageScreen(repo, route.resultId, route.title, route.shareName, route.keyId, route.answers, route.studentName, transfer, onBack = ::pop)
+                        ResultImageHost(repo, route.resultId, route.title, route.shareName, route.keyId, route.answers, route.studentName, transfer, onBack = ::pop)
                     }
                     composable<ReviewRoute> { entry ->
                         val route = entry.toRoute<ReviewRoute>()
@@ -480,7 +484,7 @@ fun App(
                         if (capture == null) {
                             LaunchedEffect(Unit) { pop() }
                         } else {
-                            ReviewScreen(
+                            ScanReviewHost(
                                 repo, route.classId, route.studentId, route.keyId, capture, annotator,
                                 onSaved = {
                                     message = "Score saved"

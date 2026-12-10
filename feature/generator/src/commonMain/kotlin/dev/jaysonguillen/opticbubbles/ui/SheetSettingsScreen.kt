@@ -33,9 +33,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -44,23 +44,34 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
-import dev.jaysonguillen.opticbubbles.data.DEFAULT_PASSING_MARK
 import dev.jaysonguillen.opticbubbles.data.Repository
 import dev.jaysonguillen.opticbubbles.sheet.SheetDrawing
 import dev.jaysonguillen.opticbubbles.sheet.SheetHeader
 import dev.jaysonguillen.opticbubbles.sheet.SheetLayout
 import dev.jaysonguillen.opticbubbles.sheet.SheetSpec
-import kotlinx.coroutines.flow.first
+
+/** Makes the settings store and collects it; the screen itself is stateless. */
+@Composable
+fun SheetSettingsHost(repo: Repository, onBack: () -> Unit) {
+    val store = rememberScreenStore("sheetSettings") { scope ->
+        val repository = LocalSheetSettingsRepository(repo)
+        SheetSettingsStore(LoadSheetSettings(repository), SaveSheetSettings(repository), scope)
+    }
+    val state by store.state.collectAsState()
+    val latestOnBack by rememberUpdatedState(onBack)
+    LaunchedEffect(store) { store.onIntent(SheetSettingsIntent.Start) }
+    LaunchedEffect(store) { store.effects.collect { effect -> if (effect == SheetSettingsEffect.Close) latestOnBack() } }
+    SheetSettingsScreen(state, store::onIntent, onBack)
+}
 
 /** Where the teacher edits what the top of every printed sheet says; the preview above the fields shows it as it will print. */
 @Composable
-fun SheetSettingsScreen(repo: Repository, onBack: () -> Unit) {
-    var loaded by remember { mutableStateOf(false) }
-    var header by remember { mutableStateOf(SheetHeader()) }
-    // The passing mark used by any exam whose answer key and subject don't set their own.
-    var appMark by remember { mutableStateOf(DEFAULT_PASSING_MARK) }
-    LaunchedEffect(Unit) { header = repo.sheetHeader().first(); appMark = repo.passingMark().first(); loaded = true }
-    val changed = loaded && header.fitted() != SheetHeader().fitted()
+fun SheetSettingsScreen(state: SheetSettingsState, onIntent: (SheetSettingsIntent) -> Unit, onBack: () -> Unit) {
+    val loaded = state.loaded
+    val header = state.header
+    val appMark = state.appMark
+    val changed = state.changed
+    fun editHeader(edited: SheetHeader) = onIntent(SheetSettingsIntent.ChangeHeader(edited))
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -68,10 +79,10 @@ fun SheetSettingsScreen(repo: Repository, onBack: () -> Unit) {
         bottomBar = {
             Surface(color = MaterialTheme.colorScheme.surfaceContainerLowest, shadowElevation = 8.dp) {
                 Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = { header = SheetHeader() }, enabled = changed) { Text("Reset") }
+                    TextButton(onClick = { onIntent(SheetSettingsIntent.ResetHeader) }, enabled = changed) { Text("Reset") }
                     Button(
                         enabled = loaded,
-                        onClick = { repo.setSheetHeader(header); repo.setPassingMark(appMark); onBack() },
+                        onClick = { onIntent(SheetSettingsIntent.Save) },
                         modifier = Modifier.weight(1f).height(52.dp),
                     ) {
                         Icon(Icons.Rounded.Check, null, Modifier.size(20.dp))
@@ -87,26 +98,27 @@ fun SheetSettingsScreen(repo: Repository, onBack: () -> Unit) {
                 .verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            state.problem?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
             HeaderPreview(header)
 
             AppCard {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     Text("Text", style = MaterialTheme.typography.titleMedium)
                     OutlinedTextField(
-                        header.title, { header = header.copy(title = it.take(SheetHeader.MAX_TITLE)) },
+                        header.title, { editHeader(header.copy(title = it.take(SheetHeader.MAX_TITLE))) },
                         Modifier.fillMaxWidth(), label = { Text("Sheet title") }, singleLine = true,
                         supportingText = { Text("${header.title.length}/${SheetHeader.MAX_TITLE}") },
                         shape = MaterialTheme.shapes.medium,
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
                     )
                     OutlinedTextField(
-                        header.subtitle, { header = header.copy(subtitle = it.take(SheetHeader.MAX_SUBTITLE)) },
+                        header.subtitle, { editHeader(header.copy(subtitle = it.take(SheetHeader.MAX_SUBTITLE))) },
                         Modifier.fillMaxWidth(), label = { Text("Under the title (optional)") }, placeholder = { Text("School, teacher or class") }, singleLine = true,
                         shape = MaterialTheme.shapes.medium,
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
                     )
                     OutlinedTextField(
-                        header.instructions, { header = header.copy(instructions = it.take(SheetHeader.MAX_INSTRUCTIONS)) },
+                        header.instructions, { editHeader(header.copy(instructions = it.take(SheetHeader.MAX_INSTRUCTIONS))) },
                         Modifier.fillMaxWidth(), label = { Text("Instructions for students") }, minLines = 2, maxLines = 4,
                         supportingText = { Text("${header.instructions.length}/${SheetHeader.MAX_INSTRUCTIONS}") },
                         shape = MaterialTheme.shapes.medium,
@@ -118,9 +130,9 @@ fun SheetSettingsScreen(repo: Repository, onBack: () -> Unit) {
             AppCard {
                 Column(Modifier.padding(vertical = 8.dp)) {
                     Text("Boxes to write in", Modifier.padding(start = 16.dp, top = 8.dp, bottom = 4.dp), style = MaterialTheme.typography.titleMedium)
-                    FieldSwitch("Date", header.showDate) { header = header.copy(showDate = it) }
-                    FieldSwitch("Subject", header.showSubject) { header = header.copy(showSubject = it) }
-                    FieldSwitch("Score", header.showScore) { header = header.copy(showScore = it) }
+                    FieldSwitch("Date", header.showDate) { editHeader(header.copy(showDate = it)) }
+                    FieldSwitch("Subject", header.showSubject) { editHeader(header.copy(showSubject = it)) }
+                    FieldSwitch("Score", header.showScore) { editHeader(header.copy(showScore = it)) }
                 }
             }
 
@@ -131,7 +143,7 @@ fun SheetSettingsScreen(repo: Repository, onBack: () -> Unit) {
                         "Used by every exam unless its answer key, or its subject, sets a different mark. Changing it also changes which saved scores count as passed.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    if (loaded) PassingMarkPicker(appMark, { appMark = it ?: appMark })
+                    if (loaded) PassingMarkPicker(appMark, { onIntent(SheetSettingsIntent.ChangeMark(it ?: appMark)) })
                 }
             }
 
@@ -143,8 +155,8 @@ fun SheetSettingsScreen(repo: Repository, onBack: () -> Unit) {
                         Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    FieldSwitch("Show the shading guide", header.showGuide) { header = header.copy(showGuide = it) }
-                    FieldSwitch("A B C D letters above the bubbles", header.showLetters) { header = header.copy(showLetters = it) }
+                    FieldSwitch("Show the shading guide", header.showGuide) { editHeader(header.copy(showGuide = it)) }
+                    FieldSwitch("A B C D letters above the bubbles", header.showLetters) { editHeader(header.copy(showLetters = it)) }
                 }
             }
 

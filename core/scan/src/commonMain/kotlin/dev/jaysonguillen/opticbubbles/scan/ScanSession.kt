@@ -10,6 +10,8 @@ class Overlay(
     val wrong: Int,
     val frameWidth: Int,
     val frameHeight: Int,
+    /** The paper's four corners in the picture (see [OverlayBuilder.pageOutline]), for the outline drawn around the sheet. */
+    val outline: FloatArray = FloatArray(0),
 )
 
 /** A sheet that was taken: what was read, and the straightened page it was read from. */
@@ -72,7 +74,7 @@ class ScanSession(
                 onStatus(if (needsNewSheet) ScanStatus.NextSheet else ScanStatus.Reading(recent.size, STABLE_FRAMES))
                 val (marks, counts) = OverlayBuilder.build(layout, page, keyAnswers, now, r.toFrame)
                 lastSeen = clock()
-                onOverlay(Overlay(marks, counts[0], counts[1], gray.width, gray.height))
+                onOverlay(Overlay(marks, counts[0], counts[1], gray.width, gray.height, OverlayBuilder.pageOutline(layout, r.toFrame)))
                 if (needsNewSheet) captureRequested = false
                 if (captureRequested && recent.size == STABLE_FRAMES) {
                     captureRequested = false

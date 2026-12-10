@@ -40,7 +40,16 @@ object DesktopResultImage {
         } finally {
             graphics.dispose()
         }
-        return image
+        return cutToPaper(image, PaperNote.read(jpeg))
+    }
+
+    /** Keeps only the paper: what the scanner noted as the page's real edges, so nothing around the sheet is saved. */
+    private fun cutToPaper(image: BufferedImage, box: PaperBox?): BufferedImage {
+        if (box == null || !box.cutsInto(image.width, image.height)) return image
+        val cut = BufferedImage(box.width, box.height, BufferedImage.TYPE_INT_RGB)
+        val graphics = cut.createGraphics()
+        try { graphics.drawImage(image, -box.left, -box.top, null) } finally { graphics.dispose() }
+        return cut
     }
 
     private fun stack(pages: List<BufferedImage>): BufferedImage {

@@ -14,7 +14,7 @@ import dev.jaysonguillen.opticbubbles.network.InMemorySessionStore
 import dev.jaysonguillen.opticbubbles.network.SessionManager
 import dev.jaysonguillen.opticbubbles.ui.LocalAppActive
 import dev.jaysonguillen.opticbubbles.ui.PEOPLE_REFRESH_MILLIS
-import dev.jaysonguillen.opticbubbles.ui.PeopleScreen
+import dev.jaysonguillen.opticbubbles.ui.PeopleHost
 import dev.jaysonguillen.opticbubbles.ui.SchoolApi
 import dev.jaysonguillen.opticbubbles.ui.theme.OpticTheme
 import io.ktor.client.engine.mock.MockEngine
@@ -78,7 +78,7 @@ class PeopleRefreshTest {
     @Test
     fun thePeopleAreAskedForAgainAndAgainButTheInvitationsOnlyOnce() = runComposeUiTest {
         val session = session()
-        setContent { OpticTheme { PeopleScreen(SchoolApi(session), "admin", "U", onBack = {}, refreshMillis = 150) } }
+        setContent { OpticTheme { PeopleHost(SchoolApi(session), "admin", "U", onBack = {}, refreshMillis = 150) } }
 
         waitUntil("the people to be asked for several times") { count("/v1/users") >= 4 }
         assertEquals(1, count("/v1/invitations"), "invitations rarely change, so they are asked for once")
@@ -89,7 +89,7 @@ class PeopleRefreshTest {
     fun nothingIsAskedWhileTheAppIsNotOnScreenAndItCatchesUpAtOnceWhenItIs() = runComposeUiTest {
         val session = session()
         var active by mutableStateOf(false)
-        setContent { CompositionLocalProvider(LocalAppActive provides active) { OpticTheme { PeopleScreen(SchoolApi(session), "admin", "U", onBack = {}, refreshMillis = 150) } } }
+        setContent { CompositionLocalProvider(LocalAppActive provides active) { OpticTheme { PeopleHost(SchoolApi(session), "admin", "U", onBack = {}, refreshMillis = 150) } } }
 
         waitUntil("the first load") { count("/v1/users") == 1 }
         letTimePass(1_500)                    // ten times the interval

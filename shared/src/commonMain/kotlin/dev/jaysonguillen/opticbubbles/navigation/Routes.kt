@@ -17,6 +17,7 @@ import kotlinx.serialization.Serializable
 @Serializable internal data object TeachingRoute
 @Serializable internal data object CorrectionsRoute
 @Serializable internal data object ReleasesRoute
+@Serializable internal data object RechecksRoute
 @Serializable internal data object CalendarRoute
 @Serializable internal data object AuditRoute
 @Serializable internal data object SheetSettingsRoute

@@ -21,8 +21,16 @@ import dev.jaysonguillen.opticbubbles.network.SessionManager
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isToggleable
+import androidx.compose.ui.test.onLast
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import io.ktor.http.HttpMethod
+import io.ktor.http.content.TextContent
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.onAllNodesWithText
@@ -125,6 +133,92 @@ class AppNavigationTest {
         return session
     }
 
+    /** A teacher with one Mathematics class of two students: Ana has a score on Quiz 1 (taken Oct 9, result recorded 12 minutes later), Ben has none yet. */
+    private fun resultsSession(subjectLink: String = "{\"active\":false}"): SessionManager {
+        val login = "{\"access_token\":\"a\",\"refresh_token\":\"r\",\"user\":{\"id\":\"U\",\"name\":\"Mia\",\"email\":\"mia@school.test\",\"role\":\"faculty\"},\"school\":{\"id\":\"S\",\"name\":\"Demo School\"},\"policy\":{\"version\":1,\"status\":\"active\",\"capabilities\":{},\"valid_until\":\"2999-01-01T00:00:00Z\"}}"
+        val answers = mapOf(
+            "/v1/auth/login" to login,
+            "/v1/subjects" to "{\"subjects\":[{\"id\":\"SUB1\",\"name\":\"Mathematics\"}]}",
+            "/v1/school-years" to "{\"school_years\":[{\"id\":\"Y1\",\"label\":\"2026\",\"is_current\":true}]}",
+            "/v1/classes" to "{\"classes\":[{\"id\":\"C1\",\"name\":\"7-Rose\",\"subject\":{\"id\":\"SUB1\",\"name\":\"Mathematics\"},\"school_year\":{\"id\":\"Y1\",\"label\":\"2026\"}}]}",
+            "/v1/classes/C1/students" to "{\"students\":[{\"id\":\"ST1\",\"name\":\"Ana Cruz\",\"student_no\":\"2001\"},{\"id\":\"ST2\",\"name\":\"Ben Reyes\",\"student_no\":\"2002\"}]}",
+            "/v1/subjects/SUB1/keys" to "{\"keys\":[]}",
+            "/v1/subjects/SUB1/access-link" to subjectLink,
+            "/v1/students/ST1/access-link" to "{\"active\":true,\"view_count\":0,\"locked\":false,\"expires_at\":\"2027-01-10T00:00:00Z\",\"expired\":false,\"url\":\"http://localhost:8080/s/good\",\"pin\":\"111111\"}",
+            "/v1/students/ST2/access-link" to "{\"active\":true,\"view_count\":0,\"locked\":false,\"expires_at\":\"2026-12-01T00:00:00Z\",\"expired\":true}",
+            "/v1/keys/K1/releases" to "{\"releases\":[{\"class\":{\"id\":\"C1\",\"name\":\"7-Rose\"}}]}",
+        )
+        val firstScans = "{\"scans\":[{\"id\":\"S1\",\"key\":{\"id\":\"K1\",\"name\":\"Quiz 1\"},\"student\":{\"id\":\"ST1\",\"name\":\"Ana Cruz\"},\"score\":18,\"total\":20,\"passed\":true,\"scanned_at\":\"2026-10-09T09:00:00Z\",\"uploaded_at\":\"2026-10-09T09:12:00Z\"}]}"
+        val session = SessionManager(
+            MockEngine { request ->
+                val body = if (request.url.encodedPath == "/v1/classes/C1/scans") (if (request.url.parameters["offset"] == "0") firstScans else "{\"scans\":[]}") else answers[request.url.encodedPath]
+                if (body == null) respond("{}", HttpStatusCode.NotFound, headersOf(HttpHeaders.ContentType, "application/json"))
+                else respond(body, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
+            },
+            InMemorySessionStore(), DeviceInfo("desktop", "Test", "1"),
+        )
+        kotlinx.coroutines.runBlocking { session.signIn("http://localhost:8080", "demo", "mia@school.test", "x") }
+        return session
+    }
+
+    /**
+     * An admin in a school whose Release center has Mathematics 7-Rose (Quiz 1 released, Midterm held back by 3 sheets nobody has been named for, Quiz 2 ready) and 7-Lily
+     * (Quiz 3 scheduled). Every release and withdrawal that is sent is added to [posted]; releasing the Midterm without confirming is held back, as the school would.
+     */
+    private fun releaseSession(
+        canRelease: Boolean = true, posted: MutableList<String> = mutableListOf(),
+        /** Adds what the superadmin's switches say: 7-Rose cannot schedule, 7-Lily cannot release now, and choosing page options is off for 7-Lily. */
+        switches: Boolean = false,
+        /** The school will not let this person confirm a release over a warning. */
+        cannotOverride: Boolean = false,
+        /** The school refuses every release, as if a switch had been turned off a moment ago. */
+        refuseAll: Boolean = false,
+    ): SessionManager {
+        val login = "{\"access_token\":\"a\",\"refresh_token\":\"r\",\"user\":{\"id\":\"U\",\"name\":\"Mia\",\"email\":\"mia@school.test\",\"role\":\"admin\"},\"school\":{\"id\":\"S\",\"name\":\"Demo School\"},\"policy\":{\"version\":1,\"status\":\"active\",\"capabilities\":{},\"valid_until\":\"2999-01-01T00:00:00Z\"}}"
+        val roseCan = if (!switches) "" else """,
+            "can":{"schedule_release":{"allowed":false,"reason":"Release same day only."}}"""
+        val lilyCan = if (!switches) "" else """,
+            "can":{"release_now":{"allowed":false,"reason":"The head releases this class."},"exam_page_options":{"allowed":false,"reason":"The school decides this."}}"""
+        val overview = """{"can_release":$canRelease,"summary":{"classes":2,"exams":4,"released":1,"scheduled":1,"not_released":2,"needs_attention":1},"classes":[
+            {"class":{"id":"C1","name":"7-Rose"},"subject":{"id":"S1","name":"Mathematics"},"enrolled":20$roseCan,"exams":[
+              {"key":{"id":"K1","name":"Quiz 1"},"state":"released","released_at":"2026-12-09T09:00:00Z","released_by":"Mia","scored":20,"enrolled":20,"average":81,"warnings":[],"ready":true},
+              {"key":{"id":"K2","name":"Midterm"},"state":"not_released","scored":18,"enrolled":20,"average":70,"warnings":[{"code":"unnamed_sheets","count":3,"blocking":true},{"code":"missing_scores","count":2,"blocking":false}],"ready":false},
+              {"key":{"id":"K3","name":"Quiz 2"},"state":"not_released","scored":20,"enrolled":20,"average":64,"warnings":[],"ready":true}]},
+            {"class":{"id":"C2","name":"7-Lily"},"subject":{"id":"S1","name":"Mathematics"},"enrolled":10$lilyCan,"exams":[
+              {"key":{"id":"K4","name":"Quiz 3"},"state":"scheduled","scheduled_for":"2026-12-11T00:00:00Z","released_by":"Mia","scored":10,"enrolled":10,"average":90,"warnings":[],"ready":true}]}]}"""
+        val done = """{"status":"done","released":1,"scheduled":0,"withdrawn":0,"blocked":0,"results":[]}"""
+        val overrideNote = if (cannotOverride) ",\"can_override\":false,\"reason\":\"Ask an admin to confirm this.\"" else ""
+        val held = """{"status":"blocked","released":0,"scheduled":0,"withdrawn":0,"blocked":1,"results":[{"key":{"id":"K2","name":"Midterm"},"class":{"id":"C1","name":"7-Rose"},"outcome":"needs_confirmation","warnings":[{"code":"unnamed_sheets","count":3,"blocking":true}]$overrideNote}]}"""
+        val refused = """{"status":"blocked","released":0,"scheduled":0,"withdrawn":0,"blocked":0,"denied":1,"results":[{"key":{"id":"K3","name":"Quiz 2"},"class":{"id":"C1","name":"7-Rose"},"outcome":"not_allowed","denied":"release_now","reason":"The head releases this class.","warnings":[]}]}"""
+        val session = SessionManager(
+            MockEngine { request ->
+                val path = request.url.encodedPath
+                val text = (request.body as? TextContent)?.text.orEmpty()
+                val body = when {
+                    path == "/v1/auth/login" -> login
+                    path == "/v1/releases" && request.method == HttpMethod.Get -> overview
+                    path == "/v1/releases" -> { posted += "release $text"; if (refuseAll) refused else if (text.contains("K2") && !text.contains("confirm")) held else done }
+                    path == "/v1/keys/K3/page-options" -> { posted += "options $text"; """{"show_marked_sheet":true,"show_class_average":true,"show_pass_mark":false}""" }
+                    path == "/v1/releases/withdraw" -> { posted += "withdraw $text"; """{"status":"done","released":0,"scheduled":0,"withdrawn":1,"blocked":0,"results":[]}""" }
+                    path == "/v1/keys/K1/releases/history" -> """{"events":[{"action":"released","at":"2026-12-09T09:00:00Z","by":"Mia","confirmed_warnings":["unnamed_sheets"],"note":null}]}"""
+                    else -> "{}"
+                }
+                respond(body, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
+            },
+            InMemorySessionStore(), DeviceInfo("desktop", "Test", "1"),
+        )
+        kotlinx.coroutines.runBlocking { session.signIn("http://localhost:8080", "demo", "mia@school.test", "x") }
+        return session
+    }
+
+    private fun ComposeUiTest.openReleaseCenter() {
+        waitForText("My subjects")
+        onNodeWithContentDescription("School tools").performClick()
+        waitForText("Admin tools")
+        onNodeWithText("Release results").performScrollTo().performClick()
+        waitForText("Choose what students can see")
+    }
+
     /** An admin named Mia (id U) in a school with one other admin and one teacher, and nothing else, as the server would answer the People screen. */
     private fun peopleSession(): SessionManager {
         val login = "{\"access_token\":\"a\",\"refresh_token\":\"r\",\"user\":{\"id\":\"U\",\"name\":\"Mia Admin\",\"email\":\"mia@school.test\",\"role\":\"admin\"},\"school\":{\"id\":\"S\",\"name\":\"Demo School\"},\"policy\":{\"version\":1,\"status\":\"active\",\"capabilities\":{},\"valid_until\":\"2999-01-01T00:00:00Z\"}}"
@@ -165,6 +259,7 @@ class AppNavigationTest {
     }
 
     private fun ComposeUiTest.waitForText(text: String) = waitFor("\"$text\" to show") { onAllNodesWithTextCount(text) > 0 }
+    private fun ComposeUiTest.waitForTextContaining(text: String) = waitFor("text containing \"$text\" to show") { onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
     private fun ComposeUiTest.waitForNoText(text: String) = waitFor("\"$text\" to go") { onAllNodesWithTextCount(text) == 0 }
 
     /**
@@ -483,6 +578,396 @@ class AppNavigationTest {
     }
 
     @Test
+    fun studentLinksListsSubjectsWithOneWordStatusesAndKeepsScoresOffTheCardsUntilViewScoresIsTapped() = runComposeUiTest {
+        showApp(session = resultsSession())
+        waitForText("My subjects")
+        onNodeWithContentDescription("School tools").performClick()
+        waitForText("Faculty tools")
+        onNodeWithText("Student links").performScrollTo().performClick()
+        waitForText("Mathematics")
+        // Everything starts closed: only the subject and its status show, not the classes or the students.
+        waitFor("the subject's Incomplete status") { onAllNodesWithTextCount("Incomplete") >= 1 }
+        waitForNoText("7-Rose")
+        waitForNoText("Ana Cruz")
+        // Opening the subject shows its classes, still closed; opening a class shows its students.
+        onNodeWithText("Mathematics").performClick()
+        waitForText("7-Rose")
+        waitForNoText("Ana Cruz")
+        onNodeWithText("7-Rose").performClick()
+        waitForText("Ana Cruz")
+        waitForText("ID 2001")
+        // Ben has no score for Quiz 1, so the class and the subject are not complete; each says so in one word.
+        waitFor("the Incomplete status") { onAllNodesWithTextCount("Incomplete") >= 2 }
+        waitForText("1 of 2 students scored")
+        // The card holds the name and the ID number only: no exam name and no score.
+        waitForNoText("Quiz 1")
+        waitForNoText("18 / 20")
+
+        onAllNodesWithText("View scores")[0].performClick()
+        waitForText("Quiz 1")
+        waitForText("Passed")
+        waitFor("the exam moments") { onAllNodesWithText("Exam taken", substring = true).fetchSemanticsNodes().isNotEmpty() && onAllNodesWithText("Result recorded", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        waitForText("Close")
+        onNodeWithText("Close").performClick()
+        waitForNoText("Quiz 1")
+        // Closing the subject hides its classes and students again.
+        onNodeWithText("Mathematics").performClick()
+        waitForNoText("7-Rose")
+        waitForNoText("Ana Cruz")
+    }
+
+    @Test
+    fun aSubjectHasOneLinkForAllItsClassesAndSaysHowStudentsGetIn() = runComposeUiTest {
+        showApp(session = resultsSession())
+        waitForText("My subjects")
+        onNodeWithContentDescription("School tools").performClick()
+        waitForText("Faculty tools")
+        onNodeWithText("Student links").performScrollTo().performClick()
+        waitForText("Link for all classes")
+        onNodeWithText("Link for all classes").performClick()
+        waitForText("No link yet.")
+        waitFor("the password rule, in one line") { onAllNodesWithText("birthdate (yyyymmdd)", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        waitForText("Make a link")
+        waitForNoText("Take it back")
+        onNodeWithText("Close").performClick()
+        waitForNoText("No link yet.")
+    }
+
+    @Test
+    fun aSubjectsGoodLinkIsShownWithItsExpiryAndCanBeCopied() = runComposeUiTest {
+        showApp(session = resultsSession(subjectLink = "{\"active\":true,\"view_count\":2,\"expires_at\":\"2027-01-10T00:00:00Z\",\"expired\":false,\"url\":\"http://localhost:8080/sj/good\"}"))
+        waitForText("My subjects")
+        onNodeWithContentDescription("School tools").performClick()
+        waitForText("Faculty tools")
+        onNodeWithText("Student links").performScrollTo().performClick()
+        waitForText("Link for all classes")
+        onNodeWithText("Link for all classes").performClick()
+        waitForText("Copy link")
+        waitFor("when it expires") { onAllNodesWithText("Valid until", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        waitForText("Take it back")
+        waitForNoText("Make a link")
+        onNodeWithText("Close").performClick()
+    }
+
+    @Test
+    fun aSubjectsExpiredLinkOffersANewOneInsteadOfCopying() = runComposeUiTest {
+        showApp(session = resultsSession(subjectLink = "{\"active\":true,\"view_count\":2,\"expires_at\":\"2026-12-01T00:00:00Z\",\"expired\":true}"))
+        waitForText("My subjects")
+        onNodeWithContentDescription("School tools").performClick()
+        waitForText("Faculty tools")
+        onNodeWithText("Student links").performScrollTo().performClick()
+        waitForText("Link for all classes")
+        onNodeWithText("Link for all classes").performClick()
+        waitForText("Expired.")
+        waitForText("Make a new link")
+        waitForNoText("Copy link")
+        onNodeWithText("Close").performClick()
+    }
+
+    @Test
+    fun theScoresDialogSaysWhetherAnExamIsReleasedToTheStudent() = runComposeUiTest {
+        showApp(session = resultsSession())
+        waitForText("My subjects")
+        onNodeWithContentDescription("School tools").performClick()
+        waitForText("Faculty tools")
+        onNodeWithText("Student links").performScrollTo().performClick()
+        waitForText("Mathematics")
+        onNodeWithText("Mathematics").performClick()
+        waitForText("7-Rose")
+        onNodeWithText("7-Rose").performClick()
+        waitForText("Ana Cruz")
+        onAllNodesWithText("View scores")[0].performClick()
+        waitForText("Released to the student")
+    }
+
+    @Test
+    fun aStudentsGoodLinkIsShownWithItsExpiryAndCanBeCopiedWhileAnExpiredOneOffersANewOne() = runComposeUiTest {
+        showApp(session = resultsSession())
+        waitForText("My subjects")
+        onNodeWithContentDescription("School tools").performClick()
+        waitForText("Faculty tools")
+        onNodeWithText("Student links").performScrollTo().performClick()
+        waitForText("Mathematics")
+        onNodeWithText("Mathematics").performClick()
+        waitForText("7-Rose")
+        onNodeWithText("7-Rose").performClick()
+        waitForText("Ana Cruz")
+
+        // Ana's link has not expired: it is shown with its PIN and can be copied, not remade.
+        onAllNodesWithText("Link")[0].performClick()
+        waitForText("Copy link")
+        waitFor("when it expires") { onAllNodesWithText("Valid until", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        waitForText("111111")
+        waitForText("Copy PIN")
+        waitForNoText("Make a link")
+        onNodeWithText("Close").performClick()
+        waitForNoText("Copy link")
+
+        // Ben's link has expired: nothing is shown, and the button says a new link will be made.
+        onAllNodesWithText("Link")[1].performClick()
+        waitForText("Expired.")
+        waitForText("Make a new link")
+        waitForNoText("Copy PIN")
+        onNodeWithText("Close").performClick()
+    }
+
+    @Test
+    fun theReleaseCenterShowsWhereEveryExamStandsWithWhatBlocksIt() = runComposeUiTest {
+        showApp(session = releaseSession())
+        openReleaseCenter()
+
+        // The counts at the top, then each class with its exams: state, progress, what blocks it and what last happened.
+        waitForText("Needs attention")
+        waitForText("Mathematics · 7-Rose")
+        waitForText("Mathematics · 7-Lily")
+        waitForText("Quiz 1")
+        waitForText("Midterm")
+        waitForText("Released")
+        waitForText("Scheduled")
+        waitForText("18 of 20 scored · average 70%")
+        waitForText("3 sheets not named yet")
+        waitForText("2 students without a score")
+        waitFor("when it was released") { onAllNodesWithText("Released Dec", substring = true).fetchSemanticsNodes().isNotEmpty() && onAllNodesWithText("by Mia", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        waitFor("when it will be") { onAllNodesWithText("Releases Dec", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        waitForText("Release all ready (1)")
+    }
+
+    @Test
+    fun releasingAnExamThatIsHeldBackAsksToConfirmAndThenReleasesIt() = runComposeUiTest {
+        val posted = mutableListOf<String>()
+        showApp(session = releaseSession(posted = posted))
+        openReleaseCenter()
+        waitForText("Midterm")
+
+        onAllNodesWithText("Release")[0].performScrollTo().performClick()                   // the Midterm: the first exam that is not released
+        waitForText("Not ready yet")
+        waitForText("Midterm (7-Rose): 3 sheets not named yet")
+        assertEquals(1, posted.size)
+        assertTrue(!posted[0].contains("confirm"), "the first ask does not confirm: ${posted[0]}")
+
+        onNodeWithText("Release anyway").performClick()
+        waitFor("the confirmed release to be sent") { posted.size == 2 }
+        assertTrue(posted[1].contains("\"confirm\":true") && posted[1].contains("\"key_id\":\"K2\""), posted[1])
+        waitForNoText("Not ready yet")
+        waitForText("Released 1.")
+    }
+
+    @Test
+    fun anExamThatIsReadyIsReleasedAtOnceWithNoQuestions() = runComposeUiTest {
+        val posted = mutableListOf<String>()
+        showApp(session = releaseSession(posted = posted))
+        openReleaseCenter()
+        waitForText("Quiz 2")
+
+        onAllNodesWithText("Release")[1].performScrollTo().performClick()                   // Quiz 2
+        waitFor("the release to be sent") { posted.isNotEmpty() }
+        assertEquals("""release {"items":[{"key_id":"K3","class_id":"C1"}]}""", posted[0])
+        waitForNoText("Not ready yet")
+    }
+
+    @Test
+    fun releaseAllReadySendsEveryExamOfTheClassThatIsReadyAndNoneThatIsBlocked() = runComposeUiTest {
+        val posted = mutableListOf<String>()
+        showApp(session = releaseSession(posted = posted))
+        openReleaseCenter()
+
+        onNodeWithText("Release all ready (1)").performClick()
+
+        waitFor("the release to be sent") { posted.isNotEmpty() }
+        assertEquals("""release {"items":[{"key_id":"K3","class_id":"C1"}]}""", posted[0], "Quiz 2 only: the Midterm is blocked and Quiz 1 is already out")
+    }
+
+    @Test
+    fun anExamCanBeScheduledForALaterTime() = runComposeUiTest {
+        val posted = mutableListOf<String>()
+        showApp(session = releaseSession(posted = posted))
+        openReleaseCenter()
+        waitForText("Quiz 2")
+
+        onAllNodesWithText("Schedule")[1].performScrollTo().performClick()                  // Quiz 2
+        waitForTextContaining("In 1 hour")
+        waitForTextContaining("Tomorrow morning")
+        onAllNodesWithText("Schedule").onLast().performClick()                           // the dialog's own button
+
+        waitFor("the schedule to be sent") { posted.isNotEmpty() }
+        assertTrue(posted[0].startsWith("""release {"items":[{"key_id":"K3","class_id":"C1"}],"release_at":"20"""), posted[0])
+    }
+
+    @Test
+    fun releasedResultsAreTakenBackWithAReasonThatIsSent() = runComposeUiTest {
+        val posted = mutableListOf<String>()
+        showApp(session = releaseSession(posted = posted))
+        openReleaseCenter()
+        waitForText("Quiz 1")
+
+        onNodeWithText("Take back").performScrollTo().performClick()                        // only the released exam offers it
+        waitForText("Reason (optional)")
+        onNodeWithText("Reason (optional)").performTextInput("A score was wrong")
+        onAllNodesWithText("Take back").onLast().performClick()
+
+        waitFor("the withdrawal to be sent") { posted.isNotEmpty() }
+        assertEquals("""withdraw {"items":[{"key_id":"K1","class_id":"C1"}],"note":"A score was wrong"}""", posted[0])
+        waitForText("Taken back 1.")
+    }
+
+    @Test
+    fun aScheduledReleaseCanBeMadeNowOrCancelled() = runComposeUiTest {
+        val posted = mutableListOf<String>()
+        showApp(session = releaseSession(posted = posted))
+        openReleaseCenter()
+        waitForText("Quiz 3")
+
+        waitForText("Release now")
+        waitForText("Reschedule")
+        waitForText("Cancel schedule")
+        onNodeWithText("Release now").performScrollTo().performClick()
+
+        waitFor("the release to be sent") { posted.isNotEmpty() }
+        assertEquals("""release {"items":[{"key_id":"K4","class_id":"C2"}]}""", posted[0])
+    }
+
+    @Test
+    fun theFiltersNarrowTheListToWhatNeedsAttentionOrIsReleased() = runComposeUiTest {
+        showApp(session = releaseSession())
+        openReleaseCenter()
+        waitForText("Quiz 2")
+
+        // The tiles at the top, then the filter chips, then the cards: a chip shares its words with the tile before it (and "Released" with the cards' pills),
+        // so the chip is always the second of them.
+        onAllNodesWithText("Needs attention")[1].performClick()
+        waitForNoText("Quiz 2")
+        waitForNoText("Quiz 1")
+        waitForText("Midterm")
+
+        onNodeWithText("To release").performClick()
+        waitForText("Quiz 2")
+        waitForNoText("Midterm")
+        waitForNoText("Quiz 3")
+
+        onAllNodesWithText("Released")[1].performClick()
+        waitForText("Quiz 1")
+        waitForText("Quiz 3")
+        waitForNoText("Quiz 2")
+    }
+
+    @Test
+    fun theHistoryOfAnExamShowsWhoReleasedItAndAnyWarningConfirmed() = runComposeUiTest {
+        showApp(session = releaseSession())
+        openReleaseCenter()
+        waitForText("Quiz 1")
+
+        onAllNodesWithText("History")[0].performClick()
+        waitForText("Released by Mia")
+        waitForText("Confirmed anyway: sheets not named yet")
+        onNodeWithText("Close").performClick()
+        waitForNoText("Released by Mia")
+    }
+
+    @Test
+    fun withoutThePermissionToReleaseTheCenterOnlyShowsWhereEachExamStands() = runComposeUiTest {
+        showApp(session = releaseSession(canRelease = false))
+        openReleaseCenter()
+
+        waitForText("Midterm")
+        waitForTextContaining("Your school hasn't allowed you to release results")
+        waitForNoText("Release all ready (1)")
+        waitForNoText("Take back")
+        waitForNoText("Release now")
+        assertEquals(0, onAllNodesWithText("Release").fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun anActionThatIsSwitchedOffStaysVisibleButDisabledWithItsReason() = runComposeUiTest {
+        showApp(session = releaseSession(switches = true))
+        openReleaseCenter()
+        waitForText("Midterm")
+
+        // 7-Rose cannot schedule: both exams that are not released show the button disabled, Release still works, and the reason is beside them.
+        waitForTextContaining("Release same day only.")
+        onAllNodesWithText("Schedule")[0].performScrollTo().assertIsNotEnabled()
+        onAllNodesWithText("Schedule")[1].performScrollTo().assertIsNotEnabled()
+        onAllNodesWithText("Release")[0].performScrollTo().assertIsEnabled()
+
+        // 7-Lily cannot release now: its scheduled exam can neither be made now, and says why.
+        waitForTextContaining("The head releases this class.")
+        onNodeWithText("Release now").performScrollTo().assertIsNotEnabled()
+        onNodeWithText("Reschedule").performScrollTo().assertIsEnabled()
+    }
+
+    @Test
+    fun aDisabledReleaseButtonDoesNothingWhenPressed() = runComposeUiTest {
+        val posted = mutableListOf<String>()
+        showApp(session = releaseSession(switches = true, posted = posted))
+        openReleaseCenter()
+        waitForText("Quiz 3")
+
+        onNodeWithText("Release now").performScrollTo().performClick()
+        waitForIdle()
+
+        assertEquals(emptyList(), posted, "nothing was sent")
+    }
+
+    @Test
+    fun whatStudentsSeeWithAnExamIsChosenPerExamAndSentAndTheChipsAreOffWhenTheSchoolSaysSo() = runComposeUiTest {
+        val posted = mutableListOf<String>()
+        showApp(session = releaseSession(switches = true, posted = posted))
+        openReleaseCenter()
+        waitForText("Quiz 2")
+
+        waitForText("Students see: the score and the marked sheet")
+        onAllNodesWithText("Class average")[2].performScrollTo().performClick()          // Quiz 2 of 7-Rose: the third exam on the screen
+        waitFor("the choice to be sent") { posted.isNotEmpty() }
+        assertEquals("""options {"class_id":"C1","show_class_average":true}""", posted[0])
+
+        // 7-Lily may not choose: its chips are disabled and the reason is shown.
+        onAllNodesWithText("Class average")[3].performScrollTo().assertIsNotEnabled()
+        waitForText("Student page: The school decides this.")
+    }
+
+    @Test
+    fun aReleaseThePersonMayNotConfirmExplainsWhyInsteadOfOfferingReleaseAnyway() = runComposeUiTest {
+        showApp(session = releaseSession(cannotOverride = true))
+        openReleaseCenter()
+        waitForText("Midterm")
+
+        onAllNodesWithText("Release")[0].performScrollTo().performClick()
+        waitForText("Not ready yet")
+        waitForText("Midterm (7-Rose): 3 sheets not named yet")
+        waitForText("Release anyway: Ask an admin to confirm this.")
+        waitForNoText("Release anyway")
+        waitForText("OK")
+        onNodeWithText("OK").performClick()
+        waitForNoText("Not ready yet")
+    }
+
+    @Test
+    fun aReleaseTheSchoolRefusesSaysWhyAndChangesNothing() = runComposeUiTest {
+        showApp(session = releaseSession(refuseAll = true))
+        openReleaseCenter()
+        waitForText("Quiz 2")
+
+        onAllNodesWithText("Release")[1].performScrollTo().performClick()
+
+        waitForText("1 not allowed.")
+        waitForText("The head releases this class.")
+        waitForNoText("Not ready yet")
+    }
+
+    @Test
+    fun searchingStudentLinksOpensWhateverMatches() = runComposeUiTest {
+        showApp(session = resultsSession())
+        waitForText("My subjects")
+        onNodeWithContentDescription("School tools").performClick()
+        waitForText("Faculty tools")
+        onNodeWithText("Student links").performScrollTo().performClick()
+        waitForText("Mathematics")
+        waitForNoText("Ana Cruz")
+        onNodeWithText("Search by name or ID number").performTextInput("ben")
+        waitForText("Ben Reyes")
+        waitForNoText("Ana Cruz")
+    }
+
+    @Test
     fun aTeacherWhoseSchoolAllowsReleasingSeesThatToo() = runComposeUiTest {
         showApp(session = signedInSession(role = "faculty", allowed = listOf("release_results")))
         waitForText("My subjects")
@@ -532,7 +1017,7 @@ class AppNavigationTest {
         // The marker is each screen's own subtitle, which the hub card of the same name doesn't have.
         val screens = listOf(
             "People" to "Your school's accounts", "Subjects and classes" to "Teaching setup",
-            "Corrections to approve" to "Asked for by faculty", "Release results" to "Choose a class", "Student links" to "Personal link, PIN and QR",
+            "Corrections to approve" to "Asked for by faculty", "Release results" to "Choose what students can see", "Student links" to "Scores by subject, personal link, PIN and QR",
             "School year and terms" to "Dates as 2026-06-01", "What each role may do" to "Faculty, admins and students", "Activity log" to "Newest first",
         )
         for ((card, marker) in screens) {

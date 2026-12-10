@@ -33,34 +33,49 @@ import dev.jaysonguillen.opticbubbles.scan.ScanStatus
 import dev.jaysonguillen.opticbubbles.sheet.SheetSpec
 import kotlinx.coroutines.delay
 
+/** What the wrong-key watcher remembers between camera statuses: the last wrong sheet seen, whether its dialog is up, and whether the teacher waved it away. */
+data class WrongKeyWatchState(val lastWrong: ScanStatus.WrongSheet? = null, val showing: Boolean = false, val dismissed: Boolean = false)
+
+/** The pure step of the watcher for each thing that can happen to it. */
+sealed interface WrongKeyWatchEvent {
+    data class Status(val status: ScanStatus) : WrongKeyWatchEvent
+    /** The wrong sheet stayed in view long enough to say so. */
+    data object Settled : WrongKeyWatchEvent
+    data object Dismissed : WrongKeyWatchEvent
+    data object KeyChosen : WrongKeyWatchEvent
+}
+
+fun reduceWrongKeyWatch(state: WrongKeyWatchState, event: WrongKeyWatchEvent): WrongKeyWatchState = when (event) {
+    // A good reading clears it. A frame or two with no sheet in view doesn't, so the dialog doesn't blink on and off.
+    is WrongKeyWatchEvent.Status -> when (val status = event.status) {
+        is ScanStatus.WrongSheet -> state.copy(lastWrong = status)
+        is ScanStatus.Reading, ScanStatus.NextSheet -> WrongKeyWatchState()
+        ScanStatus.Searching -> state
+    }
+    WrongKeyWatchEvent.Settled -> state.copy(showing = true)
+    WrongKeyWatchEvent.Dismissed -> state.copy(showing = false, dismissed = true)
+    WrongKeyWatchEvent.KeyChosen -> state.copy(showing = false, lastWrong = null)
+}
+
 /**
  * Watches the camera's status and, when the sheet in front of it isn't the one the chosen key is for, says so once it has
  * been clear for a moment and offers the keys that fit. Put it anywhere inside a camera screen.
  */
 @Composable
 fun WrongKeyWatcher(status: ScanStatus, request: ScannerRequest) {
-    var lastWrong by remember { mutableStateOf<ScanStatus.WrongSheet?>(null) }
-    var showing by remember { mutableStateOf(false) }
-    var dismissed by remember { mutableStateOf(false) }
-    // A good reading clears it. A frame or two with no sheet in view doesn't, so the dialog doesn't blink on and off.
-    LaunchedEffect(status) {
-        when (status) {
-            is ScanStatus.WrongSheet -> lastWrong = status
-            is ScanStatus.Reading, ScanStatus.NextSheet -> { lastWrong = null; dismissed = false; showing = false }
-            ScanStatus.Searching -> Unit
-        }
+    var watch by remember { mutableStateOf(WrongKeyWatchState()) }
+    LaunchedEffect(status) { watch = reduceWrongKeyWatch(watch, WrongKeyWatchEvent.Status(status)) }
+    LaunchedEffect(watch.lastWrong != null, watch.dismissed) {
+        if (watch.lastWrong != null && !watch.dismissed) { delay(900); watch = reduceWrongKeyWatch(watch, WrongKeyWatchEvent.Settled) }
     }
-    LaunchedEffect(lastWrong != null, dismissed) {
-        if (lastWrong != null && !dismissed) { delay(900); showing = true }
-    }
-    val wrong = lastWrong
-    if (showing && wrong != null) {
+    val wrong = watch.lastWrong
+    if (watch.showing && wrong != null) {
         WrongKeyDialog(
             found = wrong.found,
             current = request.key,
             others = request.keys.filter { it.id != request.key.id },
-            onUse = { showing = false; lastWrong = null; request.onUseKey(it) },
-            onDismiss = { showing = false; dismissed = true },
+            onUse = { watch = reduceWrongKeyWatch(watch, WrongKeyWatchEvent.KeyChosen); request.onUseKey(it) },
+            onDismiss = { watch = reduceWrongKeyWatch(watch, WrongKeyWatchEvent.Dismissed) },
         )
     }
 }

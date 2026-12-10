@@ -15,6 +15,10 @@ object ScanImages {
         return if (flattened.width == w && flattened.height == h) flattened else ImageOps.resizeDown(flattened, w, h)
     }
 
+    /** The page picture's JPEG with the paper's real edges noted inside it ([PaperNote]), so the marked sheet can be cut to the paper. [encode] makes the JPEG of [page]. */
+    fun pageJpeg(page: GrayImage, layout: SheetLayout, encode: (GrayImage) -> ByteArray?): ByteArray? =
+        encode(page)?.let { PaperNote.embed(it, PaperTrim.bounds(page, layout)) }
+
     /**
      * The sheet's Name line, cut from the page with the lighting evened out. The teacher reads the handwriting from it later
      * to say whose sheet this is. Null if the page picture doesn't reach that far.

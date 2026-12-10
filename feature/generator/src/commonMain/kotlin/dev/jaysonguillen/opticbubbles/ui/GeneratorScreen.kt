@@ -28,22 +28,28 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import dev.jaysonguillen.opticbubbles.sheet.SheetSpec
 
+/** Makes the generator store and collects it; the screen itself is stateless. */
 @Composable
-fun GeneratorScreen(exporter: SheetExporter, onPreview: (SheetSpec, String) -> Unit, onSettings: () -> Unit, onBack: () -> Unit) {
-    var questionsText by remember { mutableStateOf("20") }
-    var choices by remember { mutableStateOf(4) }
-    val questions = questionsText.toIntOrNull()?.takeIf { it in SheetSpec.MIN_QUESTIONS..SheetSpec.MAX_QUESTIONS }
-    val spec = questions?.let { SheetSpec(it, choices) }
+fun GeneratorHost(exporter: SheetExporter, onPreview: (SheetSpec, String) -> Unit, onSettings: () -> Unit, onBack: () -> Unit) {
+    val store = rememberScreenStore("sheetGenerator") { scope -> SheetGeneratorStore(scope) }
+    val state by store.state.collectAsState()
+    GeneratorScreen(state, store::onIntent, exporter, onPreview, onSettings, onBack)
+}
+
+@Composable
+fun GeneratorScreen(
+    state: SheetGeneratorState, onIntent: (SheetGeneratorIntent) -> Unit,
+    exporter: SheetExporter, onPreview: (SheetSpec, String) -> Unit, onSettings: () -> Unit, onBack: () -> Unit,
+) {
+    val spec = state.spec
     val header = LocalSheetHeader.current
-    val fileName = spec?.let { "answer-sheet-${it.questions}-${it.choices}" }
+    val fileName = state.fileName
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -82,7 +88,7 @@ fun GeneratorScreen(exporter: SheetExporter, onPreview: (SheetSpec, String) -> U
             Modifier.fillMaxSize().padding(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding()).verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            AppCard { Column(Modifier.padding(16.dp)) { SpecPicker(questionsText, { questionsText = it }, choices, { choices = it }) } }
+            AppCard { Column(Modifier.padding(16.dp)) { SpecPicker(state.questionsText, { onIntent(SheetGeneratorIntent.ChangeQuestions(it)) }, state.choices, { onIntent(SheetGeneratorIntent.ChangeChoices(it)) }) } }
             AppCard(container = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.5f), border = null) {
                 Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
                     Icon(Icons.Rounded.Info, null, tint = MaterialTheme.colorScheme.onTertiaryContainer)

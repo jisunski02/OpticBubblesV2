@@ -155,7 +155,7 @@ private fun ScannerContent(request: ScannerRequest, cameraAllowed: Boolean, perm
 
     fun toCapture(c: Capture): ScanCapture = ScanCapture(
         c.answers,
-        listOfNotNull(GrayPictures.jpeg(ScanImages.page(c.flattened, layout), 0.85)),
+        listOfNotNull(ScanImages.pageJpeg(ScanImages.page(c.flattened, layout), layout) { GrayPictures.jpeg(it, 0.85) }),
         ScanImages.nameLine(c.flattened)?.let { GrayPictures.jpeg(it, 0.8) },
         c.doubtful,
     )
@@ -238,6 +238,7 @@ private fun ScannerContent(request: ScannerRequest, cameraAllowed: Boolean, perm
                     val s = max(size.width / live.frameWidth, size.height / live.frameHeight)
                     val ox = (size.width - live.frameWidth * s) / 2
                     val oy = (size.height - live.frameHeight * s) / 2
+                    if (live.outline.size == 8) drawSheetOutline(List(4) { Offset(ox + live.outline[it * 2] * s, oy + live.outline[it * 2 + 1] * s) }, tone)
                     for (m in live.marks) drawLiveMark(m.kind, Offset(ox + m.x * s, oy + m.y * s), m.radius * s)
                 }
             }
@@ -351,5 +352,24 @@ private fun ScannerContent(request: ScannerRequest, cameraAllowed: Boolean, perm
                 { dispatch_async(camera.queue) { session.discardLast() }; pending = null },
             )
         }
+    }
+}
+
+/**
+ * The paper's outline, snapped to where the sheet really is in the camera picture (CamScanner style): a soft tint inside, a rounded line along the four edges and a dot
+ * on each corner, in the colour of the scan's state.
+ */
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawSheetOutline(corners: List<Offset>, color: Color) {
+    if (corners.size != 4) return
+    val path = androidx.compose.ui.graphics.Path().apply {
+        moveTo(corners[0].x, corners[0].y)
+        for (index in 1..3) lineTo(corners[index].x, corners[index].y)
+        close()
+    }
+    drawPath(path, color.copy(alpha = 0.10f))
+    drawPath(path, color.copy(alpha = 0.95f), style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3.dp.toPx(), join = androidx.compose.ui.graphics.StrokeJoin.Round))
+    for (corner in corners) {
+        drawCircle(Color.White, radius = 6.dp.toPx(), center = corner)
+        drawCircle(color, radius = 4.dp.toPx(), center = corner)
     }
 }

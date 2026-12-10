@@ -53,13 +53,32 @@ import dev.jaysonguillen.opticbubbles.data.Repository
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
-/** The saved board exam presets: edit one, add your own, delete what you don't use, or bring back the built-in ones. */
+/** Makes the presets store and collects it; the screen itself is stateless. */
 @Composable
-fun BoardPresetsScreen(repo: Repository, onEdit: (presetId: Long?) -> Unit, onBack: () -> Unit) {
-    val presets by remember { repo.boardPresets() }.collectAsState(emptyList())
-    var deleting by remember { mutableStateOf<BoardPreset?>(null) }
+fun BoardPresetsHost(repo: Repository, onEdit: (presetId: Long?) -> Unit, onBack: () -> Unit) {
+    val store = rememberScreenStore("boardPresets") { scope ->
+        val repository = BoardPresetsDatabaseRepository(repo)
+        BoardPresetsStore(ObserveBoardPresets(repository), DeleteBoardPreset(repository), RestoreBuiltInBoardPresets(repository), scope)
+    }
+    val state by store.state.collectAsState()
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    LaunchedEffect(store) { store.onIntent(BoardPresetsIntent.Start) }
+    LaunchedEffect(store) {
+        store.effects.collect { effect ->
+            when (effect) {
+                // A new coroutine per message, so a message still showing doesn't hold the next one up.
+                is BoardPresetsEffect.Message -> scope.launch { snackbar.showSnackbar(effect.text) }
+            }
+        }
+    }
+    BoardPresetsScreen(state, store::onIntent, snackbar, onEdit, onBack)
+}
+
+/** The saved board exam presets: edit one, add your own, delete what you don't use, or bring back the built-in ones. */
+@Composable
+fun BoardPresetsScreen(state: BoardPresetsState, onIntent: (BoardPresetsIntent) -> Unit, snackbar: SnackbarHostState, onEdit: (presetId: Long?) -> Unit, onBack: () -> Unit) {
+    val presets = state.presets
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -67,10 +86,9 @@ fun BoardPresetsScreen(repo: Repository, onEdit: (presetId: Long?) -> Unit, onBa
             OpticTopBar(
                 "Board exam presets", subtitle = "Starting points for new board exams", onBack = onBack, brush = BoardGradient,
                 actions = {
-                    IconButton(onClick = {
-                        val n = repo.restoreBuiltInBoardPresets()
-                        scope.launch { snackbar.showSnackbar(if (n == 0) "All the built-in presets are already here" else "Brought back $n built-in preset${if (n == 1) "" else "s"}") }
-                    }) { Icon(Icons.Rounded.Restore, contentDescription = "Bring back the built-in presets", tint = androidx.compose.ui.graphics.Color.White) }
+                    IconButton(onClick = { onIntent(BoardPresetsIntent.RestoreBuiltIn) }) {
+                        Icon(Icons.Rounded.Restore, contentDescription = "Bring back the built-in presets", tint = androidx.compose.ui.graphics.Color.White)
+                    }
                 },
             )
         },
@@ -88,60 +106,58 @@ fun BoardPresetsScreen(repo: Repository, onEdit: (presetId: Long?) -> Unit, onBa
                     "Add your own, or use the restore button at the top to bring back the built-in ones (Teachers, Nursing, Accountancy, Criminology and the general rule).",
                 )
             }
-            items(presets, key = { it.id }) { p ->
-                AppCard(Modifier.fillMaxWidth().animateItem(fadeInSpec = null, fadeOutSpec = null), onClick = { onEdit(p.id) }) {
+            items(presets, key = { it.id }) { preset ->
+                AppCard(Modifier.fillMaxWidth().animateItem(fadeInSpec = null, fadeOutSpec = null), onClick = { onEdit(preset.id) }) {
                     Row(Modifier.padding(start = 16.dp, top = 14.dp, bottom = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                        PresetSummary(p, Modifier.weight(1f))
-                        RowMenu(onRename = { onEdit(p.id) }, onDelete = { deleting = p })
+                        PresetSummary(preset, Modifier.weight(1f))
+                        RowMenu(onRename = { onEdit(preset.id) }, onDelete = { onIntent(BoardPresetsIntent.AskDelete(preset)) })
                     }
                 }
             }
         }
     }
 
-    deleting?.let { p ->
+    state.deleting?.let { preset ->
         ConfirmDialog(
             "Exams already made from it are not affected. You can bring back a built-in preset any time.",
-            title = "Delete \"${p.name}\"?", onConfirm = { repo.deleteBoardPreset(p.id); deleting = null }, onDismiss = { deleting = null },
+            title = "Delete \"${preset.name}\"?", onConfirm = { onIntent(BoardPresetsIntent.ConfirmDelete) }, onDismiss = { onIntent(BoardPresetsIntent.Dismiss) },
         )
     }
 }
 
-/** Add or edit one preset: its name, a note, the rule to pass and its parts with their weights. */
+/** Makes the preset editor's store and collects it; [presetId] is null for a new preset. */
 @Composable
-fun BoardPresetEditorScreen(repo: Repository, presetId: Long?, onBack: () -> Unit) {
-    var name by remember { mutableStateOf("") }
-    var note by remember { mutableStateOf("") }
-    var average by remember { mutableStateOf("75") }
-    var minimum by remember { mutableStateOf("50") }
-    var everyPart by remember { mutableStateOf(false) }
-    val parts = remember { mutableStateListOf(PartDraft("Part 1", "100")) }
-    var loaded by remember { mutableStateOf(presetId == null) }
-    LaunchedEffect(presetId) {
-        if (presetId != null) {
-            repo.boardPresets().first().firstOrNull { it.id == presetId }?.let { p ->
-                name = p.name; note = p.note; average = p.rule.generalAverage.toString(); minimum = p.rule.partMinimum.toString()
-                everyPart = p.rule.partMinimum >= p.rule.generalAverage
-                val pcts = dev.jaysonguillen.opticbubbles.data.BoardGrading.shares(p.parts.map { it.second })
-                parts.clear(); p.parts.forEachIndexed { i, part -> parts += PartDraft(part.first, pcts[i].toString()) }
-                if (parts.isEmpty()) parts += PartDraft("Part 1", "100")
+fun BoardPresetEditorHost(repo: Repository, presetId: Long?, onBack: () -> Unit) {
+    val store = rememberScreenStore("boardPresetEditor") { scope ->
+        val repository = BoardPresetsDatabaseRepository(repo)
+        BoardPresetEditorStore(presetId, LoadBoardPreset(repository), SaveBoardPreset(repository), scope)
+    }
+    val state by store.state.collectAsState()
+    LaunchedEffect(store) { store.onIntent(BoardPresetEditorIntent.Start) }
+    LaunchedEffect(store) {
+        store.effects.collect { effect ->
+            when (effect) {
+                BoardPresetEditorEffect.Saved -> onBack()
             }
-            loaded = true
         }
     }
-    val avg = average.toIntOrNull()?.takeIf { it in 1..100 }
-    val min = if (everyPart) avg else minimum.toIntOrNull()?.takeIf { it in 1..100 }
-    val canSave = loaded && name.isNotBlank() && avg != null && min != null && parts.isValid
+    BoardPresetEditorScreen(state, store::onIntent, isNew = presetId == null, onBack = onBack)
+}
+
+/** Add or edit one preset: its name, a note, the rule to pass and its parts with their weights. */
+@Composable
+fun BoardPresetEditorScreen(state: BoardPresetEditorState, onIntent: (BoardPresetEditorIntent) -> Unit, isNew: Boolean, onBack: () -> Unit) {
+    val onEdit = { edit: BoardFormEdit -> onIntent(BoardPresetEditorIntent.Edit(edit)) }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
-        topBar = { OpticTopBar(if (presetId == null) "New preset" else "Edit preset", subtitle = "Rule and parts to start a board exam from", onBack = onBack, brush = BoardGradient) },
+        topBar = { OpticTopBar(if (isNew) "New preset" else "Edit preset", subtitle = "Rule and parts to start a board exam from", onBack = onBack, brush = BoardGradient) },
         bottomBar = {
             Surface(color = MaterialTheme.colorScheme.surfaceContainerLowest, shadowElevation = 8.dp) {
                 Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp)) {
                     Button(
-                        enabled = canSave,
-                        onClick = { repo.saveBoardPreset(presetId, name, note, BoardRule(avg!!, min!!), parts.map { it.name.trim() to it.weight.toInt() }); onBack() },
+                        enabled = state.canSave,
+                        onClick = { onIntent(BoardPresetEditorIntent.Save) },
                         modifier = Modifier.fillMaxWidth().height(52.dp),
                     ) {
                         Icon(Icons.Rounded.Check, null, Modifier.size(20.dp))
@@ -159,18 +175,18 @@ fun BoardPresetEditorScreen(repo: Repository, presetId: Long?, onBack: () -> Uni
             AppCard {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     OutlinedTextField(
-                        name, { name = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Preset name") },
+                        state.name, { onIntent(BoardPresetEditorIntent.SetName(it)) }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Preset name") },
                         shape = MaterialTheme.shapes.medium, keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
                     )
                     OutlinedTextField(
-                        note, { note = it }, Modifier.fillMaxWidth(), minLines = 2, maxLines = 4, label = { Text("Note (optional)") },
+                        state.note, { onIntent(BoardPresetEditorIntent.SetNote(it)) }, Modifier.fillMaxWidth(), minLines = 2, maxLines = 4, label = { Text("Note (optional)") },
                         placeholder = { Text("Where the weights and minimums come from") }, shape = MaterialTheme.shapes.medium,
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                     )
                 }
             }
-            BoardRuleCard(average, { average = it }, minimum, { minimum = it }, everyPart, { everyPart = it })
-            BoardPartsCard(parts)
+            BoardRuleCard(state.form, onEdit)
+            BoardPartsCard(state.form.parts, onEdit)
         }
     }
 }

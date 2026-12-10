@@ -62,6 +62,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.runtime.collectAsState
@@ -113,23 +114,9 @@ fun BoardStatusPill(status: BoardStatus) = when (status) {
     BoardStatus.INCOMPLETE -> InfoPill("Incomplete")
 }
 
-private enum class ResultFilter(val label: String) { ALL("All"), PASSED("Passed"), FAILED("Failed"), INCOMPLETE("Incomplete") }
-private enum class ResultSort(val label: String) { RANK("Rank"), NAME("Name"), BATCH("Batch") }
-
-private fun BoardStatus.matches(f: ResultFilter) = when (f) {
-    ResultFilter.ALL -> true
-    ResultFilter.PASSED -> this == BoardStatus.PASSED
-    ResultFilter.FAILED -> this == BoardStatus.FAILED_AVERAGE || this == BoardStatus.FAILED_PART || this == BoardStatus.FAILED_BOTH
-    ResultFilter.INCOMPLETE -> this == BoardStatus.INCOMPLETE
-}
-
-/**
- * One board exam: its results (who passed, and why not), its parts and their weights, and its batches of examinees. An
- * examinee passes when the weighted general average reaches the exam's rating and no part is below its minimum.
- */
-@OptIn(ExperimentalLayoutApi::class)
+/** Makes the board exam's store and collects it; the screen itself is stateless. [tab] and [onTab] stay with the caller so the tab survives going to another screen and back. */
 @Composable
-fun BoardExamScreen(
+fun BoardExamHost(
     repo: Repository,
     subjectId: Long,
     examName: String,
@@ -142,33 +129,54 @@ fun BoardExamScreen(
     onOpenExaminee: (Student) -> Unit,
     transfer: DataTransfer = NoDataTransfer,
 ) {
-    val rule by remember(subjectId) { repo.boardRule(subjectId) }.collectAsState(BoardRule())
-    val parts by remember(subjectId) { repo.boardParts(subjectId) }.collectAsState(emptyList())
-    val keys by remember(subjectId) { repo.keys(subjectId) }.collectAsState(emptyList())
-    val students by remember(subjectId) { repo.studentsOfSubject(subjectId) }.collectAsState(emptyList())
-    val batches by remember(subjectId) { repo.classSummaries(subjectId) }.collectAsState(emptyList())
-    val results by remember(subjectId) { repo.resultsOfSubject(subjectId) }.collectAsState(emptyList())
-    val outcomes = remember(rule, parts, students, batches, results) { BoardGrading.outcomes(rule, parts, students, batches.associate { it.id to it.name }, results) }
-    val summary = remember(parts, outcomes) { BoardGrading.summarise(parts, outcomes) }
-    val histogram = remember(outcomes) { BoardGrading.histogram(outcomes) }
-    val batchStats = remember(outcomes) { BoardGrading.byBatch(outcomes) }
-    val ranks = remember(outcomes) { var n = 0; outcomes.associate { o -> o.student.id to (if (o.status != BoardStatus.INCOMPLETE) ++n else null) } }
+    val store = rememberScreenStore("boardExam") { scope ->
+        val repository = BoardExamDetailDatabaseRepository(repo)
+        BoardExamDetailStore(
+            subjectId, ObserveBoardExamDetail(repository), ChangeBoardRule(repository), ChangeBoardPartWeight(repository), MakeBoardWeightsEqual(repository),
+            AddBoardBatch(repository), RenameBoardBatch(repository), DeleteBoardBatch(repository), DeleteBoardPart(repository), scope,
+        )
+    }
+    val state by store.state.collectAsState()
+    LaunchedEffect(store) { store.onIntent(BoardExamDetailIntent.Start) }
+    BoardExamScreen(state, store::onIntent, examName, tab, onTab, onBack, onOpenBatch, onEditPart, onPreviewSheet, onOpenExaminee, transfer)
+}
+
+/**
+ * One board exam: its results (who passed, and why not), its parts and their weights, and its batches of examinees. An
+ * examinee passes when the weighted general average reaches the exam's rating and no part is below its minimum.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun BoardExamScreen(
+    state: BoardExamDetailState,
+    onIntent: (BoardExamDetailIntent) -> Unit,
+    examName: String,
+    tab: Int,
+    onTab: (Int) -> Unit,
+    onBack: () -> Unit,
+    onOpenBatch: (ClassSummary) -> Unit,
+    onEditPart: (keyId: Long?) -> Unit,
+    onPreviewSheet: (AnswerKey) -> Unit,
+    onOpenExaminee: (Student) -> Unit,
+    transfer: DataTransfer = NoDataTransfer,
+) {
+    val rule = state.data.rule
+    val parts = state.data.parts
+    val keys = state.data.keys
+    val students = state.data.students
+    val batches = state.data.batches
+    val outcomes = state.view.outcomes
+    val summary = state.view.summary
+    val histogram = state.view.histogram
+    val batchStats = state.view.batchStats
+    val ranks = state.view.ranks
+    val filter = state.filter
 
     // Owned here, not by the cards, so the ring and the bars grow in once when the screen opens and aren't replayed as they scroll past.
     val sweep by animatedFraction(1f, millis = 1100)
     val grow by animatedFraction(1f, millis = 850, delayMillis = 150)
 
-    var editingRule by remember { mutableStateOf(false) }
-    var addingBatch by remember { mutableStateOf(false) }
-    var renamingBatch by remember { mutableStateOf<ClassSummary?>(null) }
-    var deletingBatch by remember { mutableStateOf<ClassSummary?>(null) }
-    var deletingPart by remember { mutableStateOf<AnswerKey?>(null) }
-    var query by remember { mutableStateOf("") }
-    var filter by remember { mutableStateOf(ResultFilter.ALL) }
-    var sort by remember { mutableStateOf(ResultSort.RANK) }
-    var band by remember { mutableIntStateOf(-1) }
-    var expandedPart by remember { mutableStateOf<Long?>(null) }
-    var highlightedPart by remember { mutableStateOf<Int?>(null) }
+    // Only the menu being open is throw-away; everything about the data and what is selected lives in the state.
     var sortMenu by remember { mutableStateOf(false) }
     val listStates = List(3) { rememberLazyListState() }
     val scope = rememberCoroutineScope()
@@ -198,7 +206,7 @@ fun BoardExamScreen(
         floatingActionButton = {
             when (tab) {
                 1 -> PrimaryFab("Add part", Icons.Rounded.Add) { onEditPart(null) }
-                2 -> PrimaryFab("Add batch", Icons.Rounded.Add) { addingBatch = true }
+                2 -> PrimaryFab("Add batch", Icons.Rounded.Add) { onIntent(BoardExamDetailIntent.Ask(BoardExamDialog.AddBatch)) }
                 else -> Unit
             }
         },
@@ -212,48 +220,48 @@ fun BoardExamScreen(
                         (slideOutHorizontally(tween(320)) { if (forward) -it / 4 else it / 4 } + fadeOut(tween(160)))
                 },
                 label = "boardTab",
-            ) { t ->
+            ) { shownTab ->
                 LazyColumn(
                     Modifier.fillMaxSize(),
-                    state = listStates[t],
+                    state = listStates[shownTab],
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 20.dp, bottom = padding.calculateBottomPadding() + 96.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    when (t) {
+                    when (shownTab) {
                         0 -> {
-                            var n = 0
-                            item { RuleCard(rule, parts) { editingRule = true } }; n++
-                            if (parts.isEmpty()) { item { EmptyState(Icons.Rounded.Checklist, "No parts yet", "Add the parts (subjects) of this exam in the Parts tab. Each part has its own answer key.") }; n++ }
-                            else if (students.isEmpty()) { item { EmptyState(Icons.Rounded.Groups, "No examinees yet", "Add examinees to a batch in the Batches tab, then scan every part for each of them.") }; n++ }
+                            var itemsBefore = 0
+                            item { RuleCard(rule, parts) { onIntent(BoardExamDetailIntent.Ask(BoardExamDialog.EditRule)) } }; itemsBefore++
+                            if (parts.isEmpty()) { item { EmptyState(Icons.Rounded.Checklist, "No parts yet", "Add the parts (subjects) of this exam in the Parts tab. Each part has its own answer key.") }; itemsBefore++ }
+                            else if (students.isEmpty()) { item { EmptyState(Icons.Rounded.Groups, "No examinees yet", "Add examinees to a batch in the Batches tab, then scan every part for each of them.") }; itemsBefore++ }
                             else {
                                 item {
-                                    HeroCard(summary, rule, sweep, filter) { f -> filter = f; band = -1; haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); showExaminees() }
-                                }; n++
-                                if (summary.complete == 0) { item { HintCard("No complete results yet. An examinee's result comes once every part has been scanned for them.") }; n++ }
+                                    HeroCard(summary, rule, sweep, filter) { picked -> onIntent(BoardExamDetailIntent.PickFilter(picked)); haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); showExaminees() }
+                                }; itemsBefore++
+                                if (summary.complete == 0) { item { HintCard("No complete results yet. An examinee's result comes once every part has been scanned for them.") }; itemsBefore++ }
                                 else {
                                     item {
-                                        HistogramCard(histogram, rule.generalAverage, band, grow) { b -> band = b; if (b >= 0) { filter = ResultFilter.ALL; showExaminees() } }
-                                    }; n++
+                                        HistogramCard(histogram, rule.generalAverage, state.band, grow) { pickedBand -> onIntent(BoardExamDetailIntent.PickBand(pickedBand)); if (pickedBand >= 0) showExaminees() }
+                                    }; itemsBefore++
                                 }
-                                item { SectionHeader("By part", "Tap a part for its details") }; n++
+                                item { SectionHeader("By part", "Tap a part for its details") }; itemsBefore++
                                 items(summary.parts, key = { "stat-${it.part.keyId}" }) { stat ->
                                     val index = parts.indexOfFirst { it.keyId == stat.part.keyId }
                                     PartStatCard(
-                                        stat, index, expanded = expandedPart == stat.part.keyId, progress = grow,
-                                        ratedBy = outcomes.mapNotNull { o -> o.ratings.firstOrNull { it.part.keyId == stat.part.keyId }?.percent?.let { o to it } },
-                                        onToggle = { expandedPart = if (expandedPart == stat.part.keyId) null else stat.part.keyId; haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) },
+                                        stat, index, expanded = state.expandedPart == stat.part.keyId, progress = grow,
+                                        ratedBy = outcomes.mapNotNull { outcome -> outcome.ratings.firstOrNull { it.part.keyId == stat.part.keyId }?.percent?.let { outcome to it } },
+                                        onToggle = { onIntent(BoardExamDetailIntent.TogglePart(stat.part.keyId)); haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) },
                                         onOpenExaminee = { onOpenExaminee(it.student) },
                                     )
-                                }; n += summary.parts.size
-                                examineesAt[0] = n
+                                }; itemsBefore += summary.parts.size
+                                examineesAt[0] = itemsBefore
                                 item {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Box(Modifier.weight(1f)) { SectionHeader("Examinees", "${outcomes.size} in this exam · sorted by ${sort.label.lowercase()}") }
+                                        Box(Modifier.weight(1f)) { SectionHeader("Examinees", "${outcomes.size} in this exam · sorted by ${state.sort.label.lowercase()}") }
                                         Box {
                                             IconButton(onClick = { sortMenu = true }) { Icon(Icons.Rounded.Sort, contentDescription = "Sort the list") }
                                             DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }, shape = MaterialTheme.shapes.medium) {
-                                                ResultSort.entries.forEach { sortOption ->
-                                                    DropdownMenuItem(text = { Text(sortOption.label + if (sort == sortOption) "  ✓" else "") }, onClick = { sort = sortOption; sortMenu = false })
+                                                BoardExamResultSort.entries.forEach { sortOption ->
+                                                    DropdownMenuItem(text = { Text(sortOption.label + if (state.sort == sortOption) "  ✓" else "") }, onClick = { onIntent(BoardExamDetailIntent.SetSort(sortOption)); sortMenu = false })
                                                 }
                                             }
                                         }
@@ -262,38 +270,27 @@ fun BoardExamScreen(
                                 item {
                                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                         androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            items(ResultFilter.entries.toList()) { f ->
-                                                val count = outcomes.count { it.status.matches(f) }
-                                                FilterChip(filter == f, { filter = f; band = -1 }, label = { Text("${f.label} $count") }, colors = brandChipColors())
+                                            items(BoardExamResultFilter.entries.toList()) { chipFilter ->
+                                                val count = outcomes.count { chipFilter.accepts(it.status) }
+                                                FilterChip(filter == chipFilter, { onIntent(BoardExamDetailIntent.PickFilter(chipFilter)) }, label = { Text("${chipFilter.label} $count") }, colors = brandChipColors())
                                             }
                                         }
-                                        if (band >= 0) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            InfoPill("Averages ${band * 10}–${if (band == 9) 100 else band * 10 + 9}")
-                                            TextButton(onClick = { band = -1 }) { Text("Clear") }
+                                        if (state.band >= 0) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            InfoPill("Averages ${state.band * 10}–${if (state.band == 9) 100 else state.band * 10 + 9}")
+                                            TextButton(onClick = { onIntent(BoardExamDetailIntent.PickBand(-1)) }) { Text("Clear") }
                                         }
-                                        if (students.size > 8 || query.isNotEmpty()) OutlinedTextField(
-                                            query, { query = it }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text("Search ${students.size} examinees") },
+                                        if (students.size > 8 || state.query.isNotEmpty()) OutlinedTextField(
+                                            state.query, { onIntent(BoardExamDetailIntent.SetQuery(it)) }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text("Search ${students.size} examinees") },
                                             leadingIcon = { Icon(Icons.Rounded.Search, null) },
-                                            trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Rounded.Close, "Clear search") } },
+                                            trailingIcon = { if (state.query.isNotEmpty()) IconButton(onClick = { onIntent(BoardExamDetailIntent.SetQuery("")) }) { Icon(Icons.Rounded.Close, "Clear search") } },
                                             shape = CircleShape, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
                                         )
                                     }
                                 }
-                                val q = PersonName.identity(query)
-                                val shown = outcomes
-                                    .filter { it.status.matches(filter) }
-                                    .filter { band < 0 || (it.status != BoardStatus.INCOMPLETE && it.average?.let { average -> (average / 10).toInt().coerceIn(0, 9) == band } == true) }
-                                    .filter { q.isEmpty() || q in PersonName.identity(it.student.name) || q in it.student.examineeNo.lowercase() }
-                                    .let { list ->
-                                        when (sort) {
-                                            ResultSort.RANK -> list
-                                            ResultSort.NAME -> list.sortedBy { it.student.name.lowercase() }
-                                            ResultSort.BATCH -> list.sortedWith(compareBy({ it.className.lowercase() }, { it.student.name.lowercase() }))
-                                        }
-                                    }
+                                val shown = state.shownExaminees
                                 if (shown.isEmpty()) item { HintCard("Nobody matches. Try another filter or clear the search.") }
-                                items(shown, key = { it.student.id }) { o ->
-                                    ExamineeRow(o, ranks[o.student.id], Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)) { onOpenExaminee(o.student) }
+                                items(shown, key = { it.student.id }) { outcome ->
+                                    ExamineeRow(outcome, ranks[outcome.student.id], Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)) { onOpenExaminee(outcome.student) }
                                 }
                             }
                         }
@@ -302,18 +299,18 @@ fun BoardExamScreen(
                             else {
                                 item {
                                     WeightsCard(
-                                        parts = keys.map { it.name to it.weight }, selected = highlightedPart,
-                                        onSelect = { highlightedPart = if (highlightedPart == it) null else it; haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) },
-                                        onEqual = { keys.forEach { repo.setKeyWeight(it.id, 1) } },
+                                        parts = keys.map { it.name to it.weight }, selected = state.highlightedPart,
+                                        onSelect = { onIntent(BoardExamDetailIntent.HighlightPart(it)); haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) },
+                                        onEqual = { onIntent(BoardExamDetailIntent.MakeWeightsEqual) },
                                     )
                                 }
                                 val shares = BoardGrading.shares(keys.map { it.weight })
-                                items(keys.size, key = { keys[it].id }) { i ->
-                                    val k = keys[i]
+                                items(keys.size, key = { keys[it].id }) { keyIndex ->
+                                    val key = keys[keyIndex]
                                     PartRow(
-                                        k, i, share = shares[i].toDouble(), highlighted = highlightedPart == i,
-                                        onWeight = { repo.setKeyWeight(k.id, (k.weight + it).coerceIn(1, 1000)) },
-                                        onEdit = { onEditPart(k.id) }, onPreview = { onPreviewSheet(k) }, onDelete = { deletingPart = k },
+                                        key, keyIndex, share = shares[keyIndex].toDouble(), highlighted = state.highlightedPart == keyIndex,
+                                        onWeight = { onIntent(BoardExamDetailIntent.ChangeWeight(key, it)) },
+                                        onEdit = { onEditPart(key.id) }, onPreview = { onPreviewSheet(key) }, onDelete = { onIntent(BoardExamDetailIntent.Ask(BoardExamDialog.DeletePart(key))) },
                                         modifier = Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null),
                                     )
                                 }
@@ -321,8 +318,11 @@ fun BoardExamScreen(
                         }
                         else -> {
                             if (batches.isEmpty()) item { EmptyState(Icons.Rounded.Groups, "No batches yet", "A batch is a group of examinees, such as a room or a review class. Add one, then add its examinees and scan their sheets.") }
-                            items(batches, key = { it.id }) { b ->
-                                BatchCard(b, batchStats[b.id], grow, Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null), onOpen = { onOpenBatch(b) }, onRename = { renamingBatch = b }, onDelete = { deletingBatch = b })
+                            items(batches, key = { it.id }) { batch ->
+                                BatchCard(
+                                    batch, batchStats[batch.id], grow, Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null), onOpen = { onOpenBatch(batch) },
+                                    onRename = { onIntent(BoardExamDetailIntent.Ask(BoardExamDialog.RenameBatch(batch))) }, onDelete = { onIntent(BoardExamDetailIntent.Ask(BoardExamDialog.DeleteBatch(batch))) },
+                                )
                             }
                         }
                     }
@@ -331,19 +331,21 @@ fun BoardExamScreen(
         }
     }
 
-    if (editingRule) BoardRuleDialog(rule, onSave = { repo.setBoardRule(subjectId, it); editingRule = false }, onDismiss = { editingRule = false })
-    if (addingBatch) NameDialog("New batch", label = "Batch name", onConfirm = { repo.addClass(subjectId, it); addingBatch = false }, onDismiss = { addingBatch = false })
-    renamingBatch?.let { b -> NameDialog("Rename batch", b.name, label = "Batch name", onConfirm = { repo.renameClass(b.id, it); renamingBatch = null }, onDismiss = { renamingBatch = null }) }
-    deletingBatch?.let { b ->
-        ConfirmDialog(
-            "This also deletes its ${b.students} examinee${if (b.students == 1) "" else "s"} and ${b.scans} saved score${if (b.scans == 1) "" else "s"}. This can't be undone.",
-            title = "Delete \"${b.name}\"?", onConfirm = { repo.deleteClass(b.id); deletingBatch = null }, onDismiss = { deletingBatch = null },
-        )
-    }
-    deletingPart?.let { k ->
-        ConfirmDialog(
+    when (val dialog = state.dialog) {
+        null -> Unit
+        BoardExamDialog.EditRule -> BoardRuleDialog(rule, onSave = { onIntent(BoardExamDetailIntent.SaveRule(it)) }, onDismiss = { onIntent(BoardExamDetailIntent.Dismiss) })
+        BoardExamDialog.AddBatch -> NameDialog("New batch", label = "Batch name", onConfirm = { onIntent(BoardExamDetailIntent.ConfirmName(it)) }, onDismiss = { onIntent(BoardExamDetailIntent.Dismiss) })
+        is BoardExamDialog.RenameBatch -> NameDialog("Rename batch", dialog.batch.name, label = "Batch name", onConfirm = { onIntent(BoardExamDetailIntent.ConfirmName(it)) }, onDismiss = { onIntent(BoardExamDetailIntent.Dismiss) })
+        is BoardExamDialog.DeleteBatch -> {
+            val batch = dialog.batch
+            ConfirmDialog(
+                "This also deletes its ${batch.students} examinee${if (batch.students == 1) "" else "s"} and ${batch.scans} saved score${if (batch.scans == 1) "" else "s"}. This can't be undone.",
+                title = "Delete \"${batch.name}\"?", onConfirm = { onIntent(BoardExamDetailIntent.ConfirmDelete) }, onDismiss = { onIntent(BoardExamDetailIntent.Dismiss) },
+            )
+        }
+        is BoardExamDialog.DeletePart -> ConfirmDialog(
             "This also deletes every score scanned for it. This can't be undone.",
-            title = "Delete \"${k.name}\"?", onConfirm = { repo.deleteKey(k.id); deletingPart = null }, onDismiss = { deletingPart = null },
+            title = "Delete \"${dialog.part.name}\"?", onConfirm = { onIntent(BoardExamDetailIntent.ConfirmDelete) }, onDismiss = { onIntent(BoardExamDetailIntent.Dismiss) },
         )
     }
 }
@@ -392,7 +394,7 @@ private fun RuleNumber(value: String, label: String) {
 
 /** The ring and the numbers beside it. Tapping a count filters the examinee list below to those examinees. */
 @Composable
-private fun HeroCard(s: dev.jaysonguillen.opticbubbles.data.BoardSummary, rule: BoardRule, sweep: Float, filter: ResultFilter, onFilter: (ResultFilter) -> Unit) {
+private fun HeroCard(s: dev.jaysonguillen.opticbubbles.data.BoardSummary, rule: BoardRule, sweep: Float, filter: BoardExamResultFilter, onFilter: (BoardExamResultFilter) -> Unit) {
     AppCard(Modifier.fillMaxWidth()) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             val rate = s.passRate
@@ -402,9 +404,9 @@ private fun HeroCard(s: dev.jaysonguillen.opticbubbles.data.BoardSummary, rule: 
                 progress = sweep, size = 150.dp, stroke = 16.dp,
             )
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                LegendRow(MaterialTheme.status.good, "Passed", s.passed, filter == ResultFilter.PASSED) { onFilter(ResultFilter.PASSED) }
-                LegendRow(MaterialTheme.colorScheme.error, "Failed", s.complete - s.passed, filter == ResultFilter.FAILED) { onFilter(ResultFilter.FAILED) }
-                LegendRow(MaterialTheme.colorScheme.outlineVariant, "Incomplete", s.incomplete, filter == ResultFilter.INCOMPLETE) { onFilter(ResultFilter.INCOMPLETE) }
+                LegendRow(MaterialTheme.status.good, "Passed", s.passed, filter == BoardExamResultFilter.PASSED) { onFilter(BoardExamResultFilter.PASSED) }
+                LegendRow(MaterialTheme.colorScheme.error, "Failed", s.complete - s.passed, filter == BoardExamResultFilter.FAILED) { onFilter(BoardExamResultFilter.FAILED) }
+                LegendRow(MaterialTheme.colorScheme.outlineVariant, "Incomplete", s.incomplete, filter == BoardExamResultFilter.INCOMPLETE) { onFilter(BoardExamResultFilter.INCOMPLETE) }
                 s.meanAverage?.let { Text("Mean average ${BoardGrading.format(it)}%", style = MaterialTheme.typography.labelMedium, color = if (it >= rule.generalAverage) MaterialTheme.status.good else MaterialTheme.status.warn, modifier = Modifier.padding(start = 4.dp, top = 2.dp)) }
             }
         }

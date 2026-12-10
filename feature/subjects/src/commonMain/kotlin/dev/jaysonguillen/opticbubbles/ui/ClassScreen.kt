@@ -101,9 +101,9 @@ private val CLASS_TABS = listOf(
     ClassTabInfo("Scores", Icons.Rounded.Assessment),
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** Makes the class's store (kept while another screen is on top) and collects it; the screen itself is stateless. */
 @Composable
-fun ClassScreen(
+fun ClassHost(
     repo: Repository,
     subjectId: Long,
     classId: Long,
@@ -123,52 +123,61 @@ fun ClassScreen(
     /** A batch of a board exam: examinees, with numbers, instead of students. */
     board: Boolean = false,
 ) {
-    val allStudents by remember(classId) { repo.students(classId) }.collectAsState(emptyList())
-    val allKeys by remember(subjectId) { repo.keys(subjectId) }.collectAsState(emptyList())
-    val allResults by remember(classId) { repo.results(classId) }.collectAsState(emptyList())
-    val sort by remember { repo.studentSort() }.collectAsState(StudentSort.LAST_NAME)
-    // A delete waits a few seconds behind an Undo: the row is hidden at once and only really deleted when the time is up.
-    var hiddenStudents by remember { mutableStateOf(setOf<Long>()) }
-    var hiddenResults by remember { mutableStateOf(setOf<Long>()) }
-    val students = allStudents.filter { it.id !in hiddenStudents }
-    // The subject's answer keys, shared by all its classes; here they only say whether a scan can start.
-    val keys = allKeys
-    val results = allResults.filter { it.id !in hiddenResults && (it.studentId == null || it.studentId !in hiddenStudents) }
-    val allClasses by remember { repo.classOptions() }.collectAsState(emptyList())
-    // Only other classes that actually have students can be copied from.
-    val otherClasses = allClasses.filter { it.id != classId && it.students > 0 }
-    var pasting by remember { mutableStateOf(false) }
-    var copying by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
-    val unassigned = results.count { !it.isAssigned }
-    var query by remember(classId) { mutableStateOf("") }
-    val shownStudents = PersonName.identity(query).let { q -> if (q.isEmpty()) students else students.filter { q in PersonName.identity(it.name) || q in it.examineeNo.lowercase() } }
-    // Scanning needs something to grade against and someone to grade.
-    val canScan = keys.isNotEmpty() && students.isNotEmpty()
-    val scanBlockedReason = when {
-        keys.isEmpty() && students.isEmpty() -> "Add an answer key to the subject and students to this class first"
-        keys.isEmpty() -> "Add an answer key to the subject first"
-        else -> "Add your students first"
+    val store = rememberScreenStore("class-$classId") { scope ->
+        val repository = ClassRosterLocalRepository(repo)
+        ClassRosterStore(
+            subjectId, classId, ObserveClassRoster(repository), SetRosterStudentSort(repository), AddRosterStudent(repository), RenameRosterStudent(repository),
+            DeleteRosterStudent(repository), DeleteRosterResult(repository), SetRosterKeyPassingMark(repository), PasteRosterStudents(repository),
+            PasteRosterExaminees(repository), CountNewRosterStudents(repository), CopyRosterStudents(repository), scope,
+        )
     }
-    var addingStudent by remember { mutableStateOf(false) }
-    var renaming by remember { mutableStateOf<Student?>(null) }
-    // Which exam (answer key) the Scores tab is narrowed to; null shows every exam. Kept across tab switches.
-    var examFilter by remember(classId) { mutableStateOf<Long?>(null) }
-    val activeExam = examFilter?.takeIf { id -> results.any { it.keyId == id } }
-    val shownResults = if (activeExam == null) results else results.filter { it.keyId == activeExam }
-    // Scores are shared one exam at a time (Long quiz, Final exam...), never all mixed into one file.
-    val exams = results.groupBy { it.keyId }.map { (id, rows) -> Triple(id, rows.first().keyName, rows.size) }.sortedBy { it.second.lowercase() }
-    var pickingExam by remember { mutableStateOf(false) }
-    var settingMark by remember { mutableStateOf(false) }
+    val state by store.state.collectAsState()
+    LaunchedEffect(store) { store.onIntent(ClassRosterIntent.Start) }
+    ClassScreen(state, store::onIntent, subjectName, className, tab, onTab, onBack, onScan, onOpenResult, onAssign, onAnalysis, onOpenStudent, transfer, message, onMessageShown, board)
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ClassScreen(
+    state: ClassRosterState,
+    onIntent: (ClassRosterIntent) -> Unit,
+    subjectName: String,
+    className: String,
+    tab: Int,
+    onTab: (Int) -> Unit,
+    onBack: () -> Unit,
+    onScan: () -> Unit,
+    onOpenResult: (ScanResult) -> Unit,
+    onAssign: (keyId: Long?) -> Unit,
+    onAnalysis: (keyId: Long) -> Unit,
+    onOpenStudent: (Student) -> Unit,
+    transfer: DataTransfer = NoDataTransfer,
+    message: String? = null,
+    onMessageShown: () -> Unit = {},
+    /** A batch of a board exam: examinees, with numbers, instead of students. */
+    board: Boolean = false,
+) {
+    val students = state.students
+    val keys = state.keys
+    val results = state.results
+    val scope = rememberCoroutineScope()
+    val unassigned = state.unassignedCount
+    // The box holds the typed text itself so the cursor never lags behind a round trip through the store; the store keeps the filter so it survives going to another screen.
+    var query by remember(state.classId) { mutableStateOf(state.query) }
+    val shownStudents = state.shownStudents
+    val canScan = state.canScan
+    val scanBlockedReason = state.scanBlockedReason
+    val activeExam = state.activeExam
+    val shownResults = state.shownResults
+    val exams = state.exams
     val appMark = LocalPassingMark.current
-    val subjectMark by remember(subjectId) { repo.subjectPassingMark(subjectId) }.collectAsState(null)
-    // Item analysis is about one exam: the one being looked at, or the only one there is.
-    val analysisKeyId = activeExam ?: exams.singleOrNull()?.first
-    // The exam in view, which says what passing mark applies and where it was set.
-    val viewKey = allKeys.firstOrNull { it.id == analysisKeyId }
+    val subjectMark = state.content.subjectPassingMark
+    val analysisKeyId = state.analysisKeyId
+    val viewKey = state.viewKey
+    val allKeys = state.keys
     fun shareExam(keyId: Long) {
-        val rows = results.filter { it.keyId == keyId }
-        transfer.shareText(ScoreCsv.fileName("$subjectName $className", rows.first().keyName), "text/csv", ScoreCsv.build(rows))
+        val share = classRosterShare(subjectName, className, results, keyId)
+        transfer.shareText(share.fileName, "text/csv", share.csv)
     }
     // Board examinees are the teacher's own list; the students of a school class belong to the school's server.
     val mayEditRoster = board || allowed(Capabilities.EDIT_STRUCTURE)
@@ -177,6 +186,8 @@ fun ClassScreen(
     val listStates = List(2) { rememberLazyListState() }
     val fabExpanded = true
     LaunchedEffect(message) { if (message != null) { snackbar.showSnackbar(message); onMessageShown() } }
+    // The line is taken out of the state first, so it is shown once even if the screen goes away and comes back.
+    LaunchedEffect(state.notice) { state.notice?.let { notice -> onIntent(ClassRosterIntent.NoticeShown); scope.launch { snackbar.showSnackbar(notice) } } }
 
     // Deletes still waiting when this screen closes are carried out then, so leaving never undoes one.
     val pending = remember { mutableMapOf<String, () -> Unit>() }
@@ -205,8 +216,8 @@ fun ClassScreen(
                             // The exam being looked at, or the only one there is; otherwise ask which.
                             when {
                                 activeExam != null -> shareExam(activeExam)
-                                exams.size == 1 -> shareExam(exams.single().first)
-                                else -> pickingExam = true
+                                exams.size == 1 -> shareExam(exams.single().keyId)
+                                else -> onIntent(ClassRosterIntent.AskPickExam)
                             }
                         }) { Icon(Icons.Rounded.Share, contentDescription = "Share an exam's scores as a spreadsheet") }
                     }
@@ -219,7 +230,7 @@ fun ClassScreen(
         floatingActionButton = {
             when (tab) {
                 // Board examinees are the teacher's own list; a school can only limit adding to a class roster.
-                0 -> if (board || (allowed(Capabilities.MANAGE_STUDENTS) && mayEditRoster)) PrimaryFab(if (board) "Add examinee" else "Add student", Icons.Rounded.PersonAdd, fabExpanded) { addingStudent = true }
+                0 -> if (board || (allowed(Capabilities.MANAGE_STUDENTS) && mayEditRoster)) PrimaryFab(if (board) "Add examinee" else "Add student", Icons.Rounded.PersonAdd, fabExpanded) { onIntent(ClassRosterIntent.AskAddStudent) }
                 else -> PrimaryFab("Scan sheets", scanIcon(), fabExpanded, enabled = canScan) {
                     if (canScan) onScan() else scope.launch { snackbar.currentSnackbarData?.dismiss(); snackbar.showSnackbar(scanBlockedReason) }
                 }
@@ -247,12 +258,12 @@ fun ClassScreen(
                     0 -> {
                         if (mayEditRoster) item {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedButton(onClick = { pasting = true }, modifier = Modifier.weight(1f)) {
+                                OutlinedButton(onClick = { onIntent(ClassRosterIntent.AskPaste) }, modifier = Modifier.weight(1f)) {
                                     Icon(Icons.Rounded.ContentPaste, null, Modifier.size(18.dp))
                                     Spacer(Modifier.width(6.dp))
                                     Text("Paste a list", maxLines = 1)
                                 }
-                                OutlinedButton(onClick = { copying = true }, modifier = Modifier.weight(1f)) {
+                                OutlinedButton(onClick = { onIntent(ClassRosterIntent.AskCopy) }, modifier = Modifier.weight(1f)) {
                                     Icon(Icons.Rounded.CopyAll, null, Modifier.size(18.dp))
                                     Spacer(Modifier.width(6.dp))
                                     Text("Copy from…", maxLines = 1)
@@ -261,11 +272,11 @@ fun ClassScreen(
                         }
                         if (students.size > 5 || query.isNotEmpty()) item {
                             OutlinedTextField(
-                                query, { query = it },
+                                query, { typed -> query = typed; onIntent(ClassRosterIntent.Search(typed)) },
                                 Modifier.fillMaxWidth(),
                                 placeholder = { Text("Search ${students.size} ${if (board) "examinees" else "students"}") },
                                 leadingIcon = { Icon(Icons.Rounded.Search, null) },
-                                trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Rounded.Close, "Clear search") } },
+                                trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = ""; onIntent(ClassRosterIntent.Search("")) }) { Icon(Icons.Rounded.Close, "Clear search") } },
                                 singleLine = true,
                                 shape = CircleShape,
                                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Search),
@@ -274,8 +285,8 @@ fun ClassScreen(
                         if (students.size > 1) item {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text("Sorted by", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                FilterChip(sort == StudentSort.LAST_NAME, { repo.setStudentSort(StudentSort.LAST_NAME) }, label = { Text("Last name") }, colors = brandChipColors())
-                                FilterChip(sort == StudentSort.FIRST_NAME, { repo.setStudentSort(StudentSort.FIRST_NAME) }, label = { Text("First name") }, colors = brandChipColors())
+                                FilterChip(state.content.sort == StudentSort.LAST_NAME, { onIntent(ClassRosterIntent.SortBy(StudentSort.LAST_NAME)) }, label = { Text("Last name") }, colors = brandChipColors())
+                                FilterChip(state.content.sort == StudentSort.FIRST_NAME, { onIntent(ClassRosterIntent.SortBy(StudentSort.FIRST_NAME)) }, label = { Text("First name") }, colors = brandChipColors())
                             }
                         }
                         if (students.isEmpty()) item {
@@ -286,17 +297,17 @@ fun ClassScreen(
                             )
                         }
                         if (students.isNotEmpty() && shownStudents.isEmpty()) item {
-                            EmptyState(Icons.Rounded.Search, "No match", "No student's name contains \"${query.trim()}\".")
+                            EmptyState(Icons.Rounded.Search, "No match", "No student's name contains \"${state.query.trim()}\".")
                         }
-                        itemsIndexed(shownStudents, key = { _, s -> s.id }) { index, s ->
+                        itemsIndexed(shownStudents, key = { _, student -> student.id }) { _, s ->
                             val mine = results.filter { it.studentId == s.id }
                             StudentRow(
                                 s, mine,
                                 onOpen = { onOpenStudent(s) },
                                 editable = mayEditRoster,
-                                onRename = { renaming = s },
+                                onRename = { onIntent(ClassRosterIntent.AskRenameStudent(s)) },
                                 onDelete = {
-                                    deferDelete("student ${s.id}", "${s.name} deleted", { hiddenStudents += s.id }, { hiddenStudents -= s.id }) { repo.deleteStudent(s.id) }
+                                    deferDelete("student ${s.id}", "${s.name} deleted", { onIntent(ClassRosterIntent.HideStudent(s.id)) }, { onIntent(ClassRosterIntent.RestoreStudent(s.id)) }) { onIntent(ClassRosterIntent.DeleteStudent(s.id)) }
                                 },
                                 modifier = Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null),
                             )
@@ -310,22 +321,22 @@ fun ClassScreen(
                             )
                         } else {
                             if (unassigned > 0) item { UnassignedBanner(unassigned) { onAssign(null) } }
-                            if (exams.size > 1) item { ExamFilter(exams, results.size, activeExam) { examFilter = it } }
+                            if (exams.size > 1) item { ExamFilter(exams, results.size, activeExam) { keyId -> onIntent(ClassRosterIntent.PickExam(keyId)) } }
                             item {
                                 ScoreSummary(
                                     shownResults, viewKey, appMark,
-                                    examMarks = exams.mapNotNull { (id, name, _) -> allKeys.firstOrNull { it.id == id }?.let { name to it.effectivePassingMark } },
-                                    onChangeMark = { settingMark = true },
+                                    examMarks = exams.mapNotNull { exam -> allKeys.firstOrNull { it.id == exam.keyId }?.let { exam.name to it.effectivePassingMark } },
+                                    onChangeMark = { onIntent(ClassRosterIntent.AskSetMark) },
                                     onAnalysis = analysisKeyId?.let { id -> { onAnalysis(id) } },
                                 )
                             }
                         }
-                        itemsIndexed(shownResults, key = { _, r -> r.id }) { index, r ->
+                        itemsIndexed(shownResults, key = { _, scan -> scan.id }) { _, r ->
                             ResultRow(
                                 r,
                                 onOpen = { if (r.isAssigned) onOpenResult(r) else onAssign(null) },
                                 onDelete = {
-                                    deferDelete("result ${r.id}", "${r.studentName ?: "Sheet"} · ${r.score}/${r.total} deleted", { hiddenResults += r.id }, { hiddenResults -= r.id }) { repo.deleteResult(r.id) }
+                                    deferDelete("result ${r.id}", "${r.studentName ?: "Sheet"} · ${r.score}/${r.total} deleted", { onIntent(ClassRosterIntent.HideResult(r.id)) }, { onIntent(ClassRosterIntent.RestoreResult(r.id)) }) { onIntent(ClassRosterIntent.DeleteResult(r.id)) }
                                 },
                                 modifier = Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null),
                             )
@@ -337,55 +348,40 @@ fun ClassScreen(
         }
     }
 
-    if (addingStudent && board) AddExamineeDialog(onConfirm = { no, name -> repo.addStudent(classId, name, no); addingStudent = false }, onDismiss = { addingStudent = false })
-    else if (addingStudent) NameDialog("New student", label = "Student name", onConfirm = { repo.addStudent(classId, it); addingStudent = false }, onDismiss = { addingStudent = false })
-    renaming?.let { s -> NameDialog("Rename student", s.name, label = "Student name", onConfirm = { repo.renameStudent(s.id, it); renaming = null }, onDismiss = { renaming = null }) }
-    if (settingMark && viewKey != null) {
-        PassingMarkDialog(
+    val dismiss = { onIntent(ClassRosterIntent.Dismiss) }
+    when (val dialog = state.dialog) {
+        null -> Unit
+        ClassRosterDialog.AddingStudent ->
+            if (board) AddExamineeDialog(onConfirm = { number, name -> onIntent(ClassRosterIntent.AddExaminee(number, name)) }, onDismiss = dismiss)
+            else NameDialog("New student", label = "Student name", onConfirm = { name -> onIntent(ClassRosterIntent.AddStudent(name)) }, onDismiss = dismiss)
+        is ClassRosterDialog.RenamingStudent ->
+            NameDialog("Rename student", dialog.student.name, label = "Student name", onConfirm = { name -> onIntent(ClassRosterIntent.RenameStudent(dialog.student, name)) }, onDismiss = dismiss)
+        ClassRosterDialog.SettingMark -> if (viewKey != null) PassingMarkDialog(
             title = "For \"${viewKey.name}\"",
             current = viewKey.passingMark,
             inherited = subjectMark ?: appMark,
             inheritedNote = if (subjectMark != null) "the subject's default" else "the app default",
-            onSave = { repo.setKeyPassingMark(viewKey.id, it); settingMark = false },
-            onDismiss = { settingMark = false },
+            onSave = { mark -> onIntent(ClassRosterIntent.SaveMark(viewKey.id, mark)) },
+            onDismiss = dismiss,
         )
-    }
-    if (pickingExam) {
-        ExamPickerDialog(exams, onPick = { pickingExam = false; shareExam(it) }, onDismiss = { pickingExam = false })
-    }
-    if (pasting && board) {
-        PasteExamineesDialog(
-            existing = students.map { ExamineeEntry(it.examineeNo, it.name) },
-            onImport = { entries ->
-                val added = repo.addExaminees(classId, entries)
-                pasting = false
-                scope.launch { snackbar.showSnackbar("Added $added examinee${if (added == 1) "" else "s"}") }
-            },
-            onDismiss = { pasting = false },
-            pickFile = if (transfer.available) transfer::pickText else null,
-        )
-    } else if (pasting) {
-        PasteStudentsDialog(
-            existing = students.map { it.name },
-            onImport = { names ->
-                val added = repo.addStudents(classId, names)
-                pasting = false
-                scope.launch { snackbar.showSnackbar("Added $added student${if (added == 1) "" else "s"}") }
-            },
-            onDismiss = { pasting = false },
-            pickFile = if (transfer.available) transfer::pickText else null,
-        )
-    }
-    if (copying) {
-        CopyStudentsDialog(
-            classes = otherClasses,
-            newCounts = otherClasses.associate { it.id to repo.newStudentCount(it.id, classId) },
-            onPick = { from ->
-                val added = repo.copyStudents(from.id, classId)
-                copying = false
-                scope.launch { snackbar.showSnackbar(if (added == 0) "Everyone from ${from.label} is already here" else "Added $added student${if (added == 1) "" else "s"} from ${from.label}") }
-            },
-            onDismiss = { copying = false },
+        ClassRosterDialog.PickingExam -> ExamPickerDialog(exams, onPick = { keyId -> dismiss(); shareExam(keyId) }, onDismiss = dismiss)
+        ClassRosterDialog.Pasting ->
+            if (board) PasteExamineesDialog(
+                existing = students.map { ExamineeEntry(it.examineeNo, it.name) },
+                onImport = { entries -> onIntent(ClassRosterIntent.PasteExaminees(entries)) },
+                onDismiss = dismiss,
+                pickFile = if (transfer.available) transfer::pickText else null,
+            ) else PasteStudentsDialog(
+                existing = students.map { it.name },
+                onImport = { names -> onIntent(ClassRosterIntent.PasteStudents(names)) },
+                onDismiss = dismiss,
+                pickFile = if (transfer.available) transfer::pickText else null,
+            )
+        is ClassRosterDialog.Copying -> CopyStudentsDialog(
+            classes = state.otherClasses,
+            newCounts = dialog.newCounts,
+            onPick = { source -> onIntent(ClassRosterIntent.CopyFrom(source)) },
+            onDismiss = dismiss,
         )
     }
 }
@@ -412,16 +408,16 @@ private fun StudentRow(student: Student, scans: List<ScanResult>, onOpen: () -> 
 
 /** Which exam's scores to share: one spreadsheet per exam. */
 @Composable
-private fun ExamPickerDialog(exams: List<Triple<Long, String, Int>>, onPick: (Long) -> Unit, onDismiss: () -> Unit) {
+private fun ExamPickerDialog(exams: List<ClassRosterExam>, onPick: (Long) -> Unit, onDismiss: () -> Unit) {
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onDismiss,
         shape = MaterialTheme.shapes.extraLarge,
         title = { Text("Share which exam?") },
         text = {
             Column {
-                for ((id, name, count) in exams) {
+                for ((keyId, name, count) in exams) {
                     Row(
-                        Modifier.fillMaxWidth().clickable { onPick(id) }.padding(vertical = 12.dp),
+                        Modifier.fillMaxWidth().clickable { onPick(keyId) }.padding(vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
@@ -439,11 +435,11 @@ private fun ExamPickerDialog(exams: List<Triple<Long, String, Int>>, onPick: (Lo
 
 /** "All" plus one chip per exam that has scores, e.g. Long quiz · 3. */
 @Composable
-private fun ExamFilter(exams: List<Triple<Long, String, Int>>, total: Int, selected: Long?, onSelect: (Long?) -> Unit) {
+private fun ExamFilter(exams: List<ClassRosterExam>, total: Int, selected: Long?, onSelect: (Long?) -> Unit) {
     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 2.dp)) {
         item { FilterChip(selected == null, { onSelect(null) }, label = { Text("All · $total") }, colors = brandChipColors()) }
-        items(exams, key = { it.first }) { (id, name, count) ->
-            FilterChip(selected == id, { onSelect(id) }, label = { Text("$name · $count", maxLines = 1) }, colors = brandChipColors())
+        items(exams, key = { it.keyId }) { (keyId, name, count) ->
+            FilterChip(selected == keyId, { onSelect(keyId) }, label = { Text("$name · $count", maxLines = 1) }, colors = brandChipColors())
         }
     }
 }

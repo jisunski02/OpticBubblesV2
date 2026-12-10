@@ -24,6 +24,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -44,17 +45,28 @@ import dev.jaysonguillen.opticbubbles.data.Repository
 import dev.jaysonguillen.opticbubbles.ui.theme.status
 import kotlinx.coroutines.flow.first
 
+/** [classId] narrows the analysis to one class; null analyses every class of the subject together. */
+@Composable
+fun AnalysisHost(repo: Repository, subjectId: Long, classId: Long?, keyId: Long, onBack: () -> Unit) {
+    val store = rememberScreenStore("analysis-$subjectId-$classId-$keyId") { scope ->
+        val repository = AnalysisLocalRepository(repo)
+        AnalysisStore(subjectId, classId, keyId, LoadAnalysisKey(repository), ObserveAnalysisResults(repository), scope)
+    }
+    val state by store.state.collectAsState()
+    LaunchedEffect(store) { store.onIntent(AnalysisIntent.Start) }
+    AnalysisScreen(state, store::onIntent, onBack)
+}
+
 /** How the class did on one exam: the spread of scores, and which items were missed most. */
 @Composable
-/** [classId] narrows the analysis to one class; null analyses every class of the subject together. */
-fun AnalysisScreen(repo: Repository, subjectId: Long, classId: Long?, keyId: Long, onBack: () -> Unit) {
-    val key by produceState<AnswerKey?>(null, keyId) { value = repo.key(keyId).first() }
-    val results by remember(subjectId, classId) { if (classId != null) repo.results(classId) else repo.resultsOfSubject(subjectId) }.collectAsState(emptyList())
+fun AnalysisScreen(state: AnalysisScreenState, onIntent: (AnalysisIntent) -> Unit, onBack: () -> Unit) {
+    val key = state.key
+    val appMark = LocalPassingMark.current
     // The passing mark of this exam, from its answer key, the subject or the app.
-    val passingMark = key?.effectivePassingMark ?: LocalPassingMark.current
-    val markNote = key?.passingMarkSource?.note ?: "the app default"
-    val analysis = remember(key, results, passingMark) { key?.let { ItemAnalysis.build(it, results, passingMark) } }
-    var hardestFirst by remember { mutableStateOf(true) }
+    val passingMark = analysisPassingMark(key, appMark)
+    val markNote = analysisMarkNote(key)
+    val analysis = remember(key, state.results, appMark) { analysisOf(key, state.results, appMark) }
+    val hardestFirst = state.hardestFirst
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -75,8 +87,8 @@ fun AnalysisScreen(repo: Repository, subjectId: Long, classId: Long?, keyId: Lon
                     Column(Modifier.padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         SectionTitle("Items")
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilterChip(hardestFirst, { hardestFirst = true }, label = { Text("Hardest first") }, colors = brandChipColors())
-                            FilterChip(!hardestFirst, { hardestFirst = false }, label = { Text("In order") }, colors = brandChipColors())
+                            FilterChip(hardestFirst, { onIntent(AnalysisIntent.OrderHardestFirst(true)) }, label = { Text("Hardest first") }, colors = brandChipColors())
+                            FilterChip(!hardestFirst, { onIntent(AnalysisIntent.OrderHardestFirst(false)) }, label = { Text("In order") }, colors = brandChipColors())
                         }
                     }
                 }

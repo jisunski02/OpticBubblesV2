@@ -12,4 +12,6 @@ class LiveOverlay(
     val wrong: Int,
     val transform: OutputTransform?,
     val at: Long,
+    /** The paper's four corners in the frame's pixels (x, y, x, y, ...), clockwise from the top-left. */
+    val outline: FloatArray = FloatArray(0),
 )

@@ -25,9 +25,6 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.WorkspacePremium
-import dev.jaysonguillen.opticbubbles.data.KIND_BOARD
-import dev.jaysonguillen.opticbubbles.data.KIND_CLASS
-import kotlinx.coroutines.flow.map
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -47,9 +44,9 @@ import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -67,8 +64,9 @@ import dev.jaysonguillen.opticbubbles.data.Repository
 import dev.jaysonguillen.opticbubbles.data.Subject
 import dev.jaysonguillen.opticbubbles.data.SubjectSummary
 
+/** Makes the subjects store (kept while another screen is on top) and collects it; the screen itself is stateless. */
 @Composable
-fun SubjectsScreen(
+fun SubjectsHost(
     repo: Repository,
     onOpen: (Subject) -> Unit,
     onGenerator: () -> Unit,
@@ -83,15 +81,40 @@ fun SubjectsScreen(
     message: String? = null,
     onMessageShown: () -> Unit = {},
 ) {
+    val store = rememberScreenStore("subjects") { scope ->
+        val repository = SubjectsLocalRepository(repo)
+        SubjectsStore(ObserveSubjectsOverview(repository), AddSubject(repository), RenameSubject(repository), DeleteSubject(repository), scope)
+    }
+    val state by store.state.collectAsState()
+    LaunchedEffect(store) { store.onIntent(SubjectsIntent.Start) }
+    SubjectsScreen(state, store::onIntent, onOpen, onGenerator, onData, onAccount, onSchool, onSheetSettings, onBoardExams, backupOverdue, message, onMessageShown)
+}
+
+@Composable
+fun SubjectsScreen(
+    state: SubjectsState,
+    onIntent: (SubjectsIntent) -> Unit,
+    onOpen: (Subject) -> Unit,
+    onGenerator: () -> Unit,
+    onData: () -> Unit,
+    onAccount: () -> Unit = {},
+    /** Set for the roles that run the school (admin, superadmin); null hides the button. */
+    onSchool: (() -> Unit)? = null,
+    onSheetSettings: () -> Unit,
+    onBoardExams: () -> Unit,
+    /** True when it has been a long time since the last backup. */
+    backupOverdue: Boolean,
+    message: String? = null,
+    onMessageShown: () -> Unit = {},
+) {
     // Board exams live in their own area; this list is the teacher's classes.
-    val subjects by remember { repo.subjectSummaries().map { all -> all.filter { it.kind == KIND_CLASS } } }.collectAsState(null)
-    val boardCount by remember { repo.subjectSummaries().map { all -> all.count { it.kind == KIND_BOARD } } }.collectAsState(0)
-    var adding by remember { mutableStateOf(false) }
-    var reminderDismissed by remember { mutableStateOf(false) }
-    var editing by remember { mutableStateOf<SubjectSummary?>(null) }
-    var deleting by remember { mutableStateOf<SubjectSummary?>(null) }
+    val subjects = state.subjects
+    val boardCount = state.overview?.boardExamCount ?: 0
     val snackbar = remember { SnackbarHostState() }
+    val noticeScope = rememberCoroutineScope()
     LaunchedEffect(message) { if (message != null) { snackbar.showSnackbar(message); onMessageShown() } }
+    // The line is taken out of the state first, so it is shown once even if the screen goes away and comes back.
+    LaunchedEffect(state.notice) { state.notice?.let { notice -> onIntent(SubjectsIntent.NoticeShown); noticeScope.launch { snackbar.showSnackbar(notice) } } }
 
     val structure = allowed(Capabilities.EDIT_STRUCTURE)
     val listState = rememberLazyListState()
@@ -100,7 +123,7 @@ fun SubjectsScreen(
         snackbarHost = { SnackbarHost(snackbar) },
         floatingActionButton = {
             // With no subjects yet, the empty state has its own "Add your first subject" button, so the corner one would be a second copy.
-            if (!subjects.isNullOrEmpty() && structure) PrimaryFab("New subject", Icons.Rounded.Add, true) { adding = true }
+            if (!subjects.isNullOrEmpty() && structure) PrimaryFab("New subject", Icons.Rounded.Add, true) { onIntent(SubjectsIntent.AskAdd) }
         },
     ) { padding ->
         val list = subjects
@@ -111,7 +134,7 @@ fun SubjectsScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             item {
-                val totalStudents by remember { repo.distinctStudentCount() }.collectAsState(0)
+                val totalStudents = state.overview?.studentCount ?: 0
                 val totalScans = list?.sumOf { it.scans } ?: 0
                 Column(
                     Modifier.fillMaxWidth().padding(horizontal = 0.dp)
@@ -136,7 +159,7 @@ fun SubjectsScreen(
                     }
                 }
             }
-            if (backupOverdue && !reminderDismissed && list != null && list.any { it.scans > 0 || it.students > 0 }) item {
+            if (subjectsBackupReminderShown(backupOverdue, state.reminderDismissed, list)) item {
                 AppCard(Modifier.padding(horizontal = 16.dp), container = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.55f), border = null) {
                     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("Back up your records", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onTertiaryContainer)
@@ -147,7 +170,7 @@ fun SubjectsScreen(
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(onClick = onData) { Text("Back up") }
-                            TextButton(onClick = { reminderDismissed = true }) { Text("Later") }
+                            TextButton(onClick = { onIntent(SubjectsIntent.DismissReminder) }) { Text("Later") }
                         }
                     }
                 }
@@ -191,17 +214,17 @@ fun SubjectsScreen(
                         if (structure) "Add a subject like Math or Science. Inside it you add your classes (7-A, 7-B…); each class keeps its own students and scores, and shares the subject's answer keys."
                         else "Your school hasn't given you any subjects yet. Ask your admin to assign you to a class; it appears here within a minute.",
                         modifier = Modifier.padding(horizontal = 16.dp),
-                        action = if (structure) ({ Button(onClick = { adding = true }) { Text("Add your first subject") } }) else null,
+                        action = if (structure) ({ Button(onClick = { onIntent(SubjectsIntent.AskAdd) }) { Text("Add your first subject") } }) else null,
                     )
                 }
                 else -> {
                     item { SectionTitle("${list.size} subject${if (list.size == 1) "" else "s"}", Modifier.padding(horizontal = 16.dp)) }
-                    itemsIndexed(list, key = { _, s -> s.id }) { index, subject ->
+                    itemsIndexed(list, key = { _, summary -> summary.id }) { _, subject ->
                         SubjectCard(
                             subject,
                             onOpen = { onOpen(Subject(subject.id, subject.name, subject.section)) },
-                            onRename = { editing = subject },
-                            onDelete = { deleting = subject },
+                            onRename = { onIntent(SubjectsIntent.AskRename(subject)) },
+                            onDelete = { onIntent(SubjectsIntent.AskDelete(subject)) },
                             modifier = Modifier.padding(horizontal = 16.dp).animateItem(fadeInSpec = null, fadeOutSpec = null),
                         )
                     }
@@ -210,17 +233,20 @@ fun SubjectsScreen(
         }
     }
 
-    if (adding) SubjectDialog("New subject", onConfirm = { name -> repo.addSubject(name); adding = false }, onDismiss = { adding = false })
-    editing?.let { s ->
-        SubjectDialog("Rename subject", s.name, onConfirm = { name -> repo.updateSubject(s.id, name, s.section); editing = null }, onDismiss = { editing = null })
-    }
-    deleting?.let { s ->
-        ConfirmDialog(
-            "This also deletes its ${s.classes} class${if (s.classes == 1) "" else "es"}, ${s.students} student${if (s.students == 1) "" else "s"}, ${s.keys} answer key${if (s.keys == 1) "" else "s"} and ${s.scans} saved score${if (s.scans == 1) "" else "s"}. This can't be undone.",
-            title = "Delete \"${s.name}\"?",
-            onConfirm = { repo.deleteSubject(s.id); deleting = null },
-            onDismiss = { deleting = null },
-        )
+    when (val dialog = state.dialog) {
+        null -> Unit
+        SubjectsDialog.Adding -> SubjectDialog("New subject", onConfirm = { name -> onIntent(SubjectsIntent.Add(name)) }, onDismiss = { onIntent(SubjectsIntent.Dismiss) })
+        is SubjectsDialog.Renaming ->
+            SubjectDialog("Rename subject", dialog.subject.name, onConfirm = { name -> onIntent(SubjectsIntent.Rename(dialog.subject, name)) }, onDismiss = { onIntent(SubjectsIntent.Dismiss) })
+        is SubjectsDialog.Deleting -> {
+            val subject = dialog.subject
+            ConfirmDialog(
+                "This also deletes its ${subject.classes} class${if (subject.classes == 1) "" else "es"}, ${subject.students} student${if (subject.students == 1) "" else "s"}, ${subject.keys} answer key${if (subject.keys == 1) "" else "s"} and ${subject.scans} saved score${if (subject.scans == 1) "" else "s"}. This can't be undone.",
+                title = "Delete \"${subject.name}\"?",
+                onConfirm = { onIntent(SubjectsIntent.Delete(subject)) },
+                onDismiss = { onIntent(SubjectsIntent.Dismiss) },
+            )
+        }
     }
 }
 

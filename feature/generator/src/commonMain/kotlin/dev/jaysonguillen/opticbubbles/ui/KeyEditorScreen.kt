@@ -36,9 +36,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -47,8 +45,6 @@ import androidx.compose.ui.unit.dp
 import dev.jaysonguillen.opticbubbles.data.AnswerKey
 import dev.jaysonguillen.opticbubbles.data.Repository
 import dev.jaysonguillen.opticbubbles.sheet.SheetSpec
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
 
 /**
  * How a key that is the school's is changed: through the school, which records who changed which answers and when (nobody approves it, and no reason is asked
@@ -61,9 +57,9 @@ class SchoolKeyEdit(
     val faculty: KeyFacultyAccess? = null,
 )
 
-/** [keyId] null creates a new key; otherwise the existing one is loaded and updated. */
+/** [keyId] null creates a new key; otherwise the existing one is loaded and updated. Makes the editor's store and collects it; [KeyEditorScreen] is stateless. */
 @Composable
-fun KeyEditorScreen(
+fun KeyEditorHost(
     repo: Repository,
     subjectId: Long,
     keyId: Long?,
@@ -80,53 +76,59 @@ fun KeyEditorScreen(
     /** Set when the key belongs to the school: saving sends the change to the school, which records it, instead of only changing it here. */
     schoolEdit: SchoolKeyEdit? = null,
 ) {
-    var name by remember { mutableStateOf("") }
-    var questionsText by remember { mutableStateOf("20") }
-    var choices by remember { mutableStateOf(4) }
-    // The letters that score on each item ("" = not set yet); an item holds up to maxCorrect of them.
-    var accepted by remember { mutableStateOf(List(20) { "" }) }
-    var maxCorrect by remember { mutableStateOf(1) }
-    // This exam's own passing mark; null means it uses the subject's, then the app-wide one.
-    var passingMark by remember { mutableStateOf<Int?>(null) }
-    var loaded by remember { mutableStateOf(keyId == null) }
-    // A board part's weight in the general average, relative to the other parts.
-    var weightText by remember { mutableStateOf("1") }
-    val subjectMark by remember(subjectId) { repo.subjectPassingMark(subjectId) }.collectAsState(null)
-    val appMark = LocalPassingMark.current
-    val header = LocalSheetHeader.current
-    var onSheet by remember { mutableStateOf(false) }
-    var nameMissing by remember { mutableStateOf(false) }
-    // Changing a key that is the school's: whether it is being sent, what the school said if it refused, and the earlier edits.
-    // The answers the key had when it was opened, so the list can show what has been changed.
-    var originalAnswers by remember { mutableStateOf<List<String>>(emptyList()) }
-    var sending by remember { mutableStateOf(false) }
-    var sendError by remember { mutableStateOf<String?>(null) }
-    var historyLines by remember { mutableStateOf<List<String>?>(null) }
-    var showingHistory by remember { mutableStateOf(false) }
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
-
-    LaunchedEffect(keyId) {
-        if (keyId != null) {
-            repo.key(keyId).first()?.let {
-                name = it.name
-                questionsText = it.spec.questions.toString()
-                choices = it.spec.choices
-                accepted = AnswerKey.decode(it.answers, it.alsoAccept)
-                originalAnswers = accepted
-                maxCorrect = it.maxCorrect
-                passingMark = it.passingMark
-                weightText = it.weight.toString()
+    // Kept on the back stack, so the draft survives a trip to "Preview answers" and back.
+    val store = rememberScreenStore("keyEditor") { scope ->
+        val repository = LocalKeyEditorRepository(repo)
+        KeyEditorStore(subjectId, keyId, LoadKeyForEditing(repository), ObserveKeySubjectMark(repository), SaveKeyOnDevice(repository), SaveKeyWithSchool(repository), LoadKeyEditHistory(), scope)
+    }
+    val state by store.state.collectAsState()
+    val latestOnSaved by rememberUpdatedState(onSaved)
+    val latestOnClose by rememberUpdatedState(onClose)
+    LaunchedEffect(store) { store.onIntent(KeyEditorIntent.Start) }
+    LaunchedEffect(store) {
+        store.effects.collect { effect ->
+            when (effect) {
+                is KeyEditorEffect.Saved -> { latestOnSaved(effect.keyId, effect.created); latestOnClose() }
             }
-            loaded = true
         }
     }
+    KeyEditorScreen(state, store::onIntent, keyId, exporter, board, onPreview, onClose, lockedReason, schoolEdit)
+}
 
-    if (showingHistory) {
+/** How a key that is the school's is changed: see [SchoolKeyEdit]. The editor's whole draft comes in as [state]. */
+@Composable
+fun KeyEditorScreen(
+    state: KeyEditorState,
+    onIntent: (KeyEditorIntent) -> Unit,
+    keyId: Long?,
+    exporter: SheetExporter,
+    board: Boolean,
+    onPreview: (SheetSpec, String, String) -> Unit,
+    onClose: () -> Unit,
+    lockedReason: String?,
+    schoolEdit: SchoolKeyEdit?,
+) {
+    val name = state.name
+    val choices = state.choices
+    val maxCorrect = state.maxCorrect
+    val passingMark = state.passingMark
+    val loaded = state.loaded
+    val weightText = state.weightText
+    val subjectMark = state.subjectMark
+    val appMark = LocalPassingMark.current
+    val header = LocalSheetHeader.current
+    val onSheet = state.onSheet
+    val nameMissing = state.nameMissing
+    val originalAnswers = state.originalAnswers
+    val sending = state.sending
+    val sendError = state.sendError
+
+    if (state.showingHistory) {
         androidx.compose.material3.AlertDialog(
-            onDismissRequest = { showingHistory = false },
+            onDismissRequest = { onIntent(KeyEditorIntent.CloseHistory) },
             title = { Text("Edit history") },
             text = {
-                val lines = historyLines
+                val lines = state.historyLines
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     when {
                         lines == null -> Text("Loading…")
@@ -135,53 +137,25 @@ fun KeyEditorScreen(
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { showingHistory = false }) { Text("Close") } },
+            confirmButton = { TextButton(onClick = { onIntent(KeyEditorIntent.CloseHistory) }) { Text("Close") } },
         )
     }
 
-    val questions = questionsText.toIntOrNull()?.takeIf { it in SheetSpec.MIN_QUESTIONS..SheetSpec.MAX_QUESTIONS }
-    val spec = questions?.let { SheetSpec(it, choices) }
-    // Answers shown are always fitted to the current size, choice count and limit; what was picked beyond them is kept until saved.
-    val shown = spec?.let { s ->
-        List(s.questions) { i -> AnswerKey.letters(accepted.getOrElse(i) { "" }.filter { it in s.choiceLetters }).take(maxCorrect) }
-    }
-    val answered = shown?.count { it.isNotEmpty() } ?: 0
-    val canSave = lockedReason == null && !sending && spec != null && shown != null && name.isNotBlank() && (!board || (weightText.toIntOrNull() ?: 0) >= 1)
-    fun save() {
-        val (main, also) = AnswerKey.encode(shown!!)
-        if (schoolEdit != null && keyId != null) {
-            // The school decides: its server records the change and recalculates the sheets already scored, and only then is it changed here.
-            sending = true
-            sendError = null
-            scope.launch {
-                val problem = try {
-                    schoolEdit.send(name.trim(), main, also, maxCorrect, passingMark)
-                } finally {
-                    sending = false
-                }
-                if (problem != null) sendError = problem else {
-                    repo.updateKey(keyId, name, spec!!, main, also, maxCorrect, passingMark)
-                    onSaved(keyId, false)
-                    onClose()
-                }
-            }
-            return
-        }
-        val id = if (keyId == null) repo.addKey(subjectId, name, spec!!, main, also, maxCorrect, passingMark)
-        else { repo.updateKey(keyId, name, spec!!, main, also, maxCorrect, passingMark); keyId }
-        if (board) repo.setKeyWeight(id, weightText.toIntOrNull()?.coerceAtLeast(1) ?: 1)
-        onSaved(id, keyId == null)
-        onClose()
-    }
+    val spec = state.spec
+    val shown = state.shown
+    val answered = state.answered
+    val canSave = state.canSave(locked = lockedReason != null, board = board)
+    // The school decides: its server records the change and recalculates the sheets already scored, and only then is it changed here.
+    fun save() = onIntent(KeyEditorIntent.Save(board, if (keyId != null) schoolEdit?.send else null))
 
     val readOnly = lockedReason != null && schoolEdit != null
     if (onSheet && spec != null && shown != null && schoolEdit != null) {
         // The school's keys are edited as a plain list of letters with Save on the same screen (or only looked at, for people who don't change them).
         KeyAnswersEditor(
             title = name.ifBlank { "Answer key" }, spec = spec, answers = shown, original = originalAnswers, maxCorrect = maxCorrect,
-            onAnswers = { accepted = it }, onBack = { onSheet = false },
+            onAnswers = { onIntent(KeyEditorIntent.ChangeAnswers(it)) }, onBack = { onIntent(KeyEditorIntent.CloseSheet) },
             saveEnabled = canSave, saving = sending, readOnly = readOnly,
-            onSave = { if (name.isBlank()) { nameMissing = true; onSheet = false } else save() },
+            onSave = ::save,
             extra = {
                 sendError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
             },
@@ -193,14 +167,10 @@ fun KeyEditorScreen(
             name = name, spec = spec, answered = answered,
             passingMarkText = if (passingMark != null) "Passing mark ${passingMark}% (set on this key)." else "Passing mark ${subjectMark ?: appMark}% (the default).",
             note = lockedReason,
-            onLookAtAnswers = { onSheet = true },
+            onLookAtAnswers = { onIntent(KeyEditorIntent.OpenSheet) },
             onPreview = { onPreview(spec, name.ifBlank { "answer-sheet" }, keyAnswersText(shown)) },
             onHistory = schoolEdit.history?.let { history ->
-                {
-                    showingHistory = true
-                    historyLines = null
-                    scope.launch { historyLines = history() ?: emptyList() }
-                }
+                { onIntent(KeyEditorIntent.OpenHistory(history)) }
             },
             faculty = schoolEdit.faculty,
             onBack = onClose,
@@ -209,11 +179,11 @@ fun KeyEditorScreen(
     }
     if (onSheet && spec != null && shown != null) {
         AnswerSheetEditor(
-            spec, shown, maxCorrect = maxCorrect, onAccepted = { accepted = it },
+            spec, shown, maxCorrect = maxCorrect, onAccepted = { onIntent(KeyEditorIntent.ChangeAnswers(it)) },
             title = name.ifBlank { if (keyId == null) (if (board) "New part" else "New answer key") else (if (board) "Part" else "Answer key") },
-            onBack = { onSheet = false },
-            // A key needs a name; if it has none yet, go back to the form where it is asked for.
-            onSave = { if (name.isBlank()) { nameMissing = true; onSheet = false } else save() },
+            onBack = { onIntent(KeyEditorIntent.CloseSheet) },
+            // A key needs a name; if it has none yet, the store goes back to the form where it is asked for.
+            onSave = ::save,
         )
         return
     }
@@ -240,7 +210,7 @@ fun KeyEditorScreen(
                         Spacer(Modifier.width(8.dp))
                         Text("Save answer key")
                     }
-                    if (canSave && answered < spec.questions) {
+                    if (canSave && spec != null && answered < spec.questions) {
                         Text(
                             "You can save now and finish the answers later. A key must be complete before you can scan with it.",
                             style = MaterialTheme.typography.bodySmall,
@@ -258,11 +228,14 @@ fun KeyEditorScreen(
             if (lockedReason != null) item {
                 Text(lockedReason, Modifier.padding(bottom = 12.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
             }
+            if (schoolEdit == null && sendError != null) item {
+                Text(sendError, Modifier.padding(bottom = 12.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+            }
             item {
                 AppCard {
                     Column(Modifier.padding(16.dp)) {
                         OutlinedTextField(
-                            name, { name = it; nameMissing = false },
+                            name, { onIntent(KeyEditorIntent.ChangeName(it)) },
                             label = { Text("Key name") },
                             placeholder = { Text("Quiz 1, Long quiz, Midterm…") },
                             singleLine = true,
@@ -277,14 +250,14 @@ fun KeyEditorScreen(
                             Text("Size", style = MaterialTheme.typography.titleSmall)
                             Text("${spec?.summary ?: ""}. The size of a key can't change once it belongs to the school.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         } else {
-                            SpecPicker(questionsText, { questionsText = it }, choices, { choices = it })
+                            SpecPicker(state.questionsText, { onIntent(KeyEditorIntent.ChangeQuestions(it)) }, choices, { onIntent(KeyEditorIntent.ChangeChoices(it)) })
                         }
                         Spacer(Modifier.height(20.dp))
                         Text("Correct answers per item", style = MaterialTheme.typography.titleSmall)
                         Spacer(Modifier.height(8.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             for (n in 1..AnswerKey.MAX_CORRECT) {
-                                FilterChip(maxCorrect == n, { maxCorrect = n }, label = { Text(if (n == 1) "Just 1" else "Up to $n") }, colors = brandChipColors())
+                                FilterChip(maxCorrect == n, { onIntent(KeyEditorIntent.ChangeMaxCorrect(n)) }, label = { Text(if (n == 1) "Just 1" else "Up to $n") }, colors = brandChipColors())
                             }
                         }
                         Text(
@@ -295,7 +268,7 @@ fun KeyEditorScreen(
                         Spacer(Modifier.height(20.dp))
                         if (board) {
                             OutlinedTextField(
-                                weightText, { weightText = it.filter(Char::isDigit).take(3) }, Modifier.fillMaxWidth(), singleLine = true,
+                                weightText, { onIntent(KeyEditorIntent.ChangeWeight(it)) }, Modifier.fillMaxWidth(), singleLine = true,
                                 label = { Text("Weight in the general average") },
                                 isError = (weightText.toIntOrNull() ?: 0) < 1, shape = MaterialTheme.shapes.medium,
                                 supportingText = { Text("Relative to the other parts: 40 and 60, or 1 and 1 for equal weight.") },
@@ -308,7 +281,7 @@ fun KeyEditorScreen(
                         // Rebuilt once the key has loaded, so it starts on this key's own setting.
                         androidx.compose.runtime.key(loaded) {
                             PassingMarkPicker(
-                                passingMark, { passingMark = it },
+                                passingMark, { onIntent(KeyEditorIntent.ChangePassingMark(it)) },
                                 inherited = subjectMark ?: appMark,
                                 inheritedNote = if (board) "the exam's minimum" else if (subjectMark != null) "the subject's default" else "the app default",
                             )
@@ -347,7 +320,7 @@ fun KeyEditorScreen(
             }
             if (spec != null && shown != null) {
                 item {
-                    AppCard(onClick = { onSheet = true }) {
+                    AppCard(onClick = { onIntent(KeyEditorIntent.OpenSheet) }) {
                         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
@@ -358,7 +331,7 @@ fun KeyEditorScreen(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
-                                if (answered > 0) TextButton(onClick = { accepted = List(spec.questions) { "" } }) { Text("Clear all") }
+                                if (answered > 0) TextButton(onClick = { onIntent(KeyEditorIntent.ClearAnswers) }) { Text("Clear all") }
                             }
                             LinearProgressIndicator(
                                 progress = { answered.toFloat() / spec.questions },
@@ -366,7 +339,7 @@ fun KeyEditorScreen(
                                 trackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                                 drawStopIndicator = {},
                             )
-                            Button(onClick = { onSheet = true }, modifier = Modifier.fillMaxWidth().height(52.dp)) {
+                            Button(onClick = { onIntent(KeyEditorIntent.OpenSheet) }, modifier = Modifier.fillMaxWidth().height(52.dp)) {
                                 Icon(Icons.Rounded.GridOn, null, Modifier.size(20.dp))
                                 Spacer(Modifier.width(8.dp))
                                 Text(if (schoolEdit != null) "Edit answers and save" else if (answered == 0) "Set answers on the sheet" else "Edit answers on the sheet")

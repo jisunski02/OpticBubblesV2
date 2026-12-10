@@ -37,7 +37,9 @@ import dev.jaysonguillen.opticbubbles.data.RestoreResult
 import dev.jaysonguillen.opticbubbles.scan.CameraScanScreen
 import dev.jaysonguillen.opticbubbles.sheet.ResultImage
 import dev.jaysonguillen.opticbubbles.sheet.SheetLayout
+import dev.jaysonguillen.opticbubbles.ui.LocalSignInPrefill
 import dev.jaysonguillen.opticbubbles.ui.ResultAnnotator
+import dev.jaysonguillen.opticbubbles.ui.SignInPrefill
 import dev.jaysonguillen.opticbubbles.ui.theme.OpticTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -77,6 +79,16 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         if (::session.isInitialized) lifecycleScope.launch { runCatching { session.refreshAccount() } }
+    }
+
+    /**
+     * Sign-in details to fill in for a developer, from the launch intent (the same names the desktop reads from its environment: OPTICBUBBLES_SERVER, _SCHOOL, _EMAIL,
+     * _PASSWORD), for example `adb shell am start -n ... --es OPTICBUBBLES_EMAIL ...`. Only a debug build reads them; a release build always starts with empty fields, and
+     * nothing is ever signed in by itself.
+     */
+    private val signInPrefill: SignInPrefill by lazy {
+        val debuggable = (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        if (debuggable) SignInPrefill.from { name -> intent?.getStringExtra(name) } else SignInPrefill()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -125,7 +137,9 @@ class MainActivity : ComponentActivity() {
                             session = session,
                         ),
                     ) {
-                        App(startMessage = notice, active = appVisible)
+                        androidx.compose.runtime.CompositionLocalProvider(LocalSignInPrefill provides signInPrefill) {
+                            App(startMessage = notice, active = appVisible)
+                        }
                     }
                 }
             }

@@ -33,13 +33,23 @@ data class ReadyKey(
 
 @Serializable data class StudentEntry(val id: String, val name: String, @SerialName("student_no") val studentNo: String? = null, val archived: Boolean = false)
 
-/** Whether a student has a link, and how it has been used. The link and PIN themselves are never kept, only shown when made. */
+/**
+ * Whether a student has a link, how it has been used and when it expires. While it has not expired the server also sends the link and the PIN ([url], [pin]) so
+ * they can be copied again; an expired link, or one made before links could be copied, comes without them.
+ */
 @Serializable
 data class LinkStatus(
     val active: Boolean = false,
     @SerialName("issued_at") val issuedAt: String? = null, @SerialName("last_viewed_at") val lastViewedAt: String? = null,
     @SerialName("view_count") val viewCount: Int = 0, val locked: Boolean = false,
-)
+    @SerialName("expires_at") val expiresAt: String? = null, val expired: Boolean = false, val url: String? = null, val pin: String? = null,
+) {
+    /** True when there is a live link that has not expired and the server handed it over, so it can be copied as it is. */
+    val canCopy: Boolean get() = active && !expired && url != null && pin != null
+}
+
+/** The link and PIN to hand to a student, and whether making them needed a new link (the old one had expired, was taken back, or could not be copied). */
+data class CopyableLink(val url: String, val pin: String, val madeNew: Boolean)
 
 /** A new link and its PIN, shown once. */
 @Serializable data class IssuedLink(val url: String, val pin: String)
@@ -62,7 +72,7 @@ fun rolesThatCanBeInvitedBy(role: String): List<String> = when (role) {
 }
 
 /** What each role's school screens offer: a faculty member gets none, an admin the people, a superadmin the people and the permissions. */
-enum class SchoolArea { People, Teaching, Corrections, Releases, StudentLinks, Calendar, Permissions, Audit }
+enum class SchoolArea { People, Teaching, Corrections, Releases, StudentLinks, Rechecks, Calendar, Permissions, Audit }
 
 fun schoolAreasFor(role: String, allows: (String) -> Boolean = { true }): List<SchoolArea> = areasFor(role, allows)
 
@@ -101,6 +111,17 @@ class SchoolApi(internal val session: SessionManager) {
     }
 
     suspend fun linkStatus(studentId: String): LinkStatus = session.get("/v1/students/$studentId/access-link", LinkStatus.serializer())
+
+    /**
+     * What "Copy link" does: asks the server right now whether the student's link is still good, and hands it over if it is. Only when it has expired (or there is
+     * none, or it was made before links could be copied) is a new link made, and that one is handed over instead.
+     */
+    suspend fun linkToCopy(studentId: String): CopyableLink {
+        val current = linkStatus(studentId)
+        if (current.canCopy) return CopyableLink(current.url!!, current.pin!!, madeNew = false)
+        val made = issueLink(studentId)
+        return CopyableLink(made.url, made.pin, madeNew = true)
+    }
 
     /** Makes a new link and PIN, ending any earlier one. They are shown once, then only a hash is kept on the server. */
     suspend fun issueLink(studentId: String): IssuedLink = session.post("/v1/students/$studentId/access-link", "{}", IssuedLink.serializer())

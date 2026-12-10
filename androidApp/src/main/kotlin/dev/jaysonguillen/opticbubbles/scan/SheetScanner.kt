@@ -118,8 +118,15 @@ object SheetScanner {
         )
         val out = MatOfByte()
         Imgcodecs.imencode(".jpg", small, out, MatOfInt(Imgcodecs.IMWRITE_JPEG_QUALITY, 85))
+        val jpeg = out.toArray().also { out.release() }
+        // Note where the paper really ends, so the marked sheet is cut to it (CamScanner style) and keeps nothing around the paper.
+        val box = if (small.channels() == 1) {
+            val pixels = ByteArray(small.width() * small.height())
+            small.get(0, 0, pixels)
+            PaperTrim.bounds(GrayImage(small.width(), small.height(), pixels), layout)
+        } else null
         small.release()
-        return out.toArray().also { out.release() }
+        return if (box == null) jpeg else PaperNote.embed(jpeg, box)
     }
 
     /**

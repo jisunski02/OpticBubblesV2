@@ -28,31 +28,45 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import kotlinx.coroutines.launch
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import dev.jaysonguillen.opticbubbles.data.Repository
 
-/**
- * Pick the answer key once, then either scan a whole class (sheets are named afterwards) or one student's sheet.
- * [onStart] gets a null student for the whole-class batch.
- */
+/** Makes the scan setup store and collects it; the screen itself is stateless. [onStart] gets a null student for the whole-class batch. */
 @Composable
-fun ScanSetupScreen(
+fun ScanSetupHost(
     repo: Repository, subjectId: Long, classId: Long, onStart: (studentId: Long?, keyId: Long) -> Unit, onBack: () -> Unit,
 ) {
-    val students by remember(classId) { repo.students(classId) }.collectAsState(emptyList())
-    val keys by remember(subjectId) { repo.keys(subjectId) }.collectAsState(emptyList())
-    var keyId by remember { mutableStateOf<Long?>(null) }
-    var wholeClass by remember { mutableStateOf(true) }
-    var studentId by remember { mutableStateOf<Long?>(null) }
-    val ready = keyId != null && (wholeClass || studentId != null)
+    val store = rememberScreenStore("scanSetup-$subjectId-$classId") { scope ->
+        val repository = ScanSetupDataRepository(repo)
+        ScanSetupStore(subjectId, classId, ObserveScanSetupStudents(repository), ObserveScanSetupKeys(repository), scope)
+    }
+    val state by store.state.collectAsState()
+    val currentOnStart by rememberUpdatedState(onStart)
+    LaunchedEffect(store) { store.onIntent(ScanSetupIntent.Start) }
+    LaunchedEffect(store) {
+        store.effects.collect { effect ->
+            when (effect) {
+                is ScanSetupEffect.Started -> currentOnStart(effect.studentId, effect.keyId)
+            }
+        }
+    }
+    ScanSetupScreen(state, store::onIntent, onBack)
+}
+
+/** Pick the answer key once, then either scan a whole class (sheets are named afterwards) or one student's sheet. */
+@Composable
+fun ScanSetupScreen(state: ScanSetupState, onIntent: (ScanSetupIntent) -> Unit, onBack: () -> Unit) {
+    val students = state.students
+    val keys = state.keys
+    val keyId = state.keyId
+    val wholeClass = state.wholeClass
+    val studentId = state.studentId
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -60,17 +74,17 @@ fun ScanSetupScreen(
         bottomBar = {
             Surface(color = MaterialTheme.colorScheme.surfaceContainerLowest, shadowElevation = 8.dp) {
                 Button(
-                    enabled = ready,
-                    onClick = { onStart(if (wholeClass) null else studentId, keyId!!) },
+                    enabled = state.step == ScanSetupStep.Ready,
+                    onClick = { onIntent(ScanSetupIntent.Begin) },
                     modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp).height(52.dp),
                 ) {
                     Icon(scanIcon(), null, Modifier.size(20.dp))
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        when {
-                            keyId == null -> "Pick an answer key"
-                            !wholeClass && studentId == null -> "Pick a student"
-                            else -> if (LocalScanFromFiles.current) "Choose pictures to scan" else "Open camera"
+                        when (state.step) {
+                            ScanSetupStep.PickKey -> "Pick an answer key"
+                            ScanSetupStep.PickStudent -> "Pick a student"
+                            ScanSetupStep.Ready -> if (LocalScanFromFiles.current) "Choose pictures to scan" else "Open camera"
                         },
                     )
                 }
@@ -86,13 +100,13 @@ fun ScanSetupScreen(
             if (keys.isEmpty()) item {
                 EmptyState(Icons.Rounded.Checklist, "No answer keys yet", "Create an answer key for this subject first.", Modifier.fillMaxWidth())
             }
-            items(keys, key = { "k${it.id}" }) { k ->
-                ChoiceCard(selected = keyId == k.id, enabled = k.isComplete, onClick = { keyId = k.id }) {
+            items(keys, key = { "k${it.id}" }) { answerKey ->
+                ChoiceCard(selected = keyId == answerKey.id, enabled = answerKey.isComplete, onClick = { onIntent(ScanSetupIntent.PickKey(answerKey.id)) }) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(k.name, style = MaterialTheme.typography.titleMedium)
+                        Text(answerKey.name, style = MaterialTheme.typography.titleMedium)
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            InfoPill(k.spec.summary)
-                            if (!k.isComplete) WarnPill("Finish the answers first")
+                            InfoPill(answerKey.spec.summary)
+                            if (!answerKey.isComplete) WarnPill("Finish the answers first")
                         }
                     }
                 }
@@ -100,7 +114,7 @@ fun ScanSetupScreen(
 
             item { Spacer(Modifier.height(8.dp)); SectionTitle("2 · How many sheets?") }
             item {
-                ChoiceCard(selected = wholeClass, onClick = { wholeClass = true }) {
+                ChoiceCard(selected = wholeClass, onClick = { onIntent(ScanSetupIntent.PickWholeClass) }) {
                     Icon(Icons.Rounded.Groups, null, tint = MaterialTheme.colorScheme.primary)
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text("A whole class", style = MaterialTheme.typography.titleMedium)
@@ -113,7 +127,7 @@ fun ScanSetupScreen(
                 }
             }
             item {
-                ChoiceCard(selected = !wholeClass, onClick = { wholeClass = false }) {
+                ChoiceCard(selected = !wholeClass, onClick = { onIntent(ScanSetupIntent.PickOneStudent) }) {
                     Icon(Icons.Rounded.Person, null, tint = MaterialTheme.colorScheme.primary)
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text("One student", style = MaterialTheme.typography.titleMedium)
@@ -126,10 +140,10 @@ fun ScanSetupScreen(
                 if (students.isEmpty()) item {
                     EmptyState(Icons.Rounded.Groups, "No students yet", "Add students in this subject first, or scan a whole class instead.", Modifier.fillMaxWidth())
                 }
-                items(students, key = { "s${it.id}" }) { s ->
-                    ChoiceCard(selected = studentId == s.id, onClick = { studentId = s.id }) {
-                        Avatar(s.name, size = 40.dp)
-                        Text(s.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                items(students, key = { "s${it.id}" }) { student ->
+                    ChoiceCard(selected = studentId == student.id, onClick = { onIntent(ScanSetupIntent.PickStudent(student.id)) }) {
+                        Avatar(student.name, size = 40.dp)
+                        Text(student.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                     }
                 }
             }

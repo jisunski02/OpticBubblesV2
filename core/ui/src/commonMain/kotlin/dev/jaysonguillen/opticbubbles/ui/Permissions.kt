@@ -12,6 +12,18 @@ object Capabilities {
     const val RELEASE_RESULTS = "release_results"
     const val SHOW_MARKED_SHEETS = "show_marked_sheets"
 
+    // The faculty tools, each its own switch (the superadmin can also set them for one subject, class or person; the server answers, class by class, what is allowed).
+    const val RELEASE_NOW = "release_now"
+    const val SCHEDULE_RELEASE = "schedule_release"
+    const val RELEASE_BULK = "release_bulk"
+    const val WITHDRAW_RELEASE = "withdraw_release"
+    const val RELEASE_OVERRIDE = "release_override"
+    const val EXAM_PAGE_OPTIONS = "exam_page_options"
+    const val REVIEW_RECHECKS = "review_rechecks"
+
+    /** The student role's switch: whether students may ask for a released score to be checked again (off until the superadmin turns it on). */
+    const val RECHECK_REQUESTS = "recheck_requests"
+
     /**
      * Creating, renaming and deleting subjects, classes and students. Not a school setting: for a signed-in person these belong to the school's server
      * (an admin sets them up under School tools), so the app never offers them. Board exams, which stay on the device, are not affected.
@@ -40,6 +52,14 @@ fun capabilityLabel(id: String): String = when (id) {
     Capabilities.CORRECT_SCORES -> "Correct scanned scores"
     Capabilities.RELEASE_RESULTS -> "Release results to students"
     Capabilities.SHOW_MARKED_SHEETS -> "Students see their marked sheet"
+    Capabilities.RELEASE_NOW -> "Release results right away"
+    Capabilities.SCHEDULE_RELEASE -> "Schedule a release for later"
+    Capabilities.RELEASE_BULK -> "Release several exams or classes at once"
+    Capabilities.WITHDRAW_RELEASE -> "Take released results back"
+    Capabilities.RELEASE_OVERRIDE -> "Release over a warning"
+    Capabilities.EXAM_PAGE_OPTIONS -> "Choose what students see with an exam"
+    Capabilities.REVIEW_RECHECKS -> "Answer students' recheck requests"
+    Capabilities.RECHECK_REQUESTS -> "Students may ask for a recheck"
     else -> id.replace('_', ' ').replaceFirstChar { it.uppercase() }
 }
 

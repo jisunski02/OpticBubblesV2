@@ -59,7 +59,6 @@ data class AuditCheck(
 @Serializable private data class SchoolYearsListReply(@SerialName("school_years") val schoolYears: List<YearEntry>)
 @Serializable private data class SchoolClassesListReply(val classes: List<ClassEntry>)
 @Serializable private data class WaitingCorrectionsReply(val corrections: List<WaitingCorrection>)
-@Serializable private data class ReleaseToBody(@SerialName("class_id") val classId: String)
 @Serializable private data class NewSubjectBody(val name: String)
 @Serializable private data class NewClassBody(val name: String, @SerialName("school_year_id") val schoolYearId: String)
 @Serializable private data class NewStudentBody(val name: String, @SerialName("student_no") val studentNo: String? = null)
@@ -114,15 +113,48 @@ suspend fun SchoolApi.addStudent(classId: String, name: String, studentNo: Strin
 suspend fun SchoolApi.readyKeys(subjectId: String): List<ReadyKey> =
     listOf("approved", "locked").flatMap { status -> session.get("/v1/subjects/$subjectId/keys?status=$status", ReadyKeysReply.serializer()).keys }.sortedBy { it.name }
 
+// ---- One link for a whole subject -------------------------------------------------------------------------------------
+
+/**
+ * Whether a subject has a results link, how it has been used and when it expires. While it has not expired the server also sends the link ([url]) so it can be
+ * copied again; an expired link, or one made before links expired, comes without it.
+ */
+@Serializable
+data class SubjectLinkStatus(
+    val active: Boolean = false, @SerialName("issued_at") val issuedAt: String? = null, @SerialName("last_viewed_at") val lastViewedAt: String? = null,
+    @SerialName("view_count") val viewCount: Int = 0,
+    @SerialName("expires_at") val expiresAt: String? = null, val expired: Boolean = false, val url: String? = null,
+) {
+    /** True when there is a live link that has not expired and the server handed it over, so it can be copied as it is. */
+    val canCopy: Boolean get() = active && !expired && url != null
+}
+
+/** The subject link to hand to students, and whether getting it needed a new link (the old one had expired, was taken back, or could not be copied). */
+data class CopyableSubjectLink(val url: String, val madeNew: Boolean)
+
+/** A new subject link, shown once. Students open it with their birthdate (yyyymmdd) followed by the last 4 characters of their ID number: there is no PIN. */
+@Serializable data class IssuedSubjectLink(val url: String)
+
+suspend fun SchoolApi.subjectLinkStatus(subjectId: String): SubjectLinkStatus = session.get("/v1/subjects/$subjectId/access-link", SubjectLinkStatus.serializer())
+
+/**
+ * What "Copy link" does for a subject: asks the server right now whether the subject's link is still good and hands it over if it is. Only when it has expired
+ * (or there is none, or it was made before links expired) is a new link made, and that one is handed over instead.
+ */
+suspend fun SchoolApi.subjectLinkToCopy(subjectId: String): CopyableSubjectLink {
+    val current = subjectLinkStatus(subjectId)
+    if (current.canCopy) return CopyableSubjectLink(current.url!!, madeNew = false)
+    return CopyableSubjectLink(issueSubjectLink(subjectId).url, madeNew = true)
+}
+
+/** Makes the subject's link, ending any earlier one at once. */
+suspend fun SchoolApi.issueSubjectLink(subjectId: String): IssuedSubjectLink = session.post("/v1/subjects/$subjectId/access-link", "{}", IssuedSubjectLink.serializer())
+
+suspend fun SchoolApi.revokeSubjectLink(subjectId: String) = session.delete("/v1/subjects/$subjectId/access-link")
+
 /** The ids of the classes this key's results are released to. */
 suspend fun SchoolApi.releasedClasses(keyId: String): Set<String> =
     session.get("/v1/keys/$keyId/releases", ReleasesListReply.serializer()).releases.map { it.schoolClass.id }.toSet()
-
-suspend fun SchoolApi.releaseTo(keyId: String, classId: String) {
-    session.post("/v1/keys/$keyId/releases", json.encodeToString(ReleaseToBody.serializer(), ReleaseToBody(classId)), JsonElement.serializer())
-}
-
-suspend fun SchoolApi.withdrawFrom(keyId: String, classId: String) = session.delete("/v1/keys/$keyId/releases/$classId")
 
 suspend fun SchoolApi.waitingCorrections(): List<WaitingCorrection> = session.get("/v1/corrections", WaitingCorrectionsReply.serializer()).corrections
 
@@ -167,12 +199,15 @@ fun reasonLabel(code: String) = when (code) {
 fun areasFor(role: String, allows: (String) -> Boolean): List<SchoolArea> = when (role) {
     "superadmin" -> listOf(
         SchoolArea.People, SchoolArea.Teaching, SchoolArea.Corrections, SchoolArea.Releases, SchoolArea.StudentLinks,
-        SchoolArea.Calendar, SchoolArea.Permissions, SchoolArea.Audit,
+        SchoolArea.Rechecks, SchoolArea.Calendar, SchoolArea.Permissions, SchoolArea.Audit,
     )
-    "admin" -> listOf(SchoolArea.People, SchoolArea.Teaching, SchoolArea.Corrections, SchoolArea.Releases, SchoolArea.StudentLinks)
+    "admin" -> listOf(
+        SchoolArea.People, SchoolArea.Teaching, SchoolArea.Corrections, SchoolArea.Releases, SchoolArea.StudentLinks, SchoolArea.Rechecks,
+    )
     "faculty" -> buildList {
         add(SchoolArea.StudentLinks)
         if (allows(Capabilities.RELEASE_RESULTS)) add(SchoolArea.Releases)
+        if (allows(Capabilities.REVIEW_RECHECKS)) add(SchoolArea.Rechecks)
     }
     else -> emptyList()
 }

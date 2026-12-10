@@ -28,7 +28,7 @@ object DesktopPhotoScan {
             is SheetReading.Success -> {
                 val flattened = reading.flattened
                 val doubtful = reading.fills.indices.filter { AnswerReader.isDoubtful(reading.fills[it]) }
-                val page = GrayPictures.jpeg(ScanImages.page(flattened, layout), 85) ?: return Outcome.Unreadable
+                val page = ScanImages.pageJpeg(ScanImages.page(flattened, layout), layout) { GrayPictures.jpeg(it, 85) } ?: return Outcome.Unreadable
                 val nameLine = ScanImages.nameLine(flattened)?.let { GrayPictures.jpeg(it, 80) }
                 Outcome.Read(ScanCapture(reading.answers, listOf(page), nameLine, doubtful))
             }

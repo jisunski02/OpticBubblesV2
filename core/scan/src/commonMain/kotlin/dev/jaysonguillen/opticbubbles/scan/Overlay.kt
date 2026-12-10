@@ -23,6 +23,23 @@ class LiveMark(val x: Float, val y: Float, val radius: Float, val kind: MarkKind
 
 object OverlayBuilder {
     /**
+     * The sheet's four corners in the camera picture, clockwise from the top-left: x, y, x, y, x, y, x, y. The camera screen draws the outline of the paper from them,
+     * snapping to wherever the sheet really is (the straightening map [toFrame] knows where the printed page lands in the picture).
+     */
+    fun pageOutline(layout: SheetLayout, toFrame: DoubleArray, pxPerMm: Double = SheetReader.PX_PER_MM): FloatArray {
+        val width = layout.pageWidth
+        val height = layout.pageHeight
+        val corners = listOf(0f to 0f, width to 0f, width to height, 0f to height)
+        return FloatArray(8).also { out ->
+            corners.forEachIndexed { index, (x, y) ->
+                val point = SheetReader.toFrame(toFrame, x, y, pxPerMm)
+                out[index * 2] = point[0]
+                out[index * 2 + 1] = point[1]
+            }
+        }
+    }
+
+    /**
      * Compares what was read ([answers], one char per question on [page]) with the key and places a mark
      * on the matching bubble in the camera frame.
      */
