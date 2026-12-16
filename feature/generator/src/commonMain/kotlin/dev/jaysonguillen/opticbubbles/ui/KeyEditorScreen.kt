@@ -276,17 +276,20 @@ fun KeyEditorScreen(
                             )
                             Spacer(Modifier.height(20.dp))
                         }
+                        // An exam's passing mark is the school's one rate, not set per key; only a board exam's part still has a minimum of its own.
+                        val markIsTheSchools = !board && !allowed(Capabilities.SET_PASSING_MARKS)
                         Text(if (board) "Minimum rating for this part" else "Passing mark", style = MaterialTheme.typography.titleSmall)
                         Spacer(Modifier.height(8.dp))
+                        if (markIsTheSchools) Text("${subjectMark ?: appMark}%. Set by your school: the same for every exam.", style = MaterialTheme.typography.bodyMedium)
                         // Rebuilt once the key has loaded, so it starts on this key's own setting.
-                        androidx.compose.runtime.key(loaded) {
+                        if (!markIsTheSchools) androidx.compose.runtime.key(loaded) {
                             PassingMarkPicker(
                                 passingMark, { onIntent(KeyEditorIntent.ChangePassingMark(it)) },
                                 inherited = subjectMark ?: appMark,
                                 inheritedNote = if (board) "the exam's minimum" else if (subjectMark != null) "the subject's default" else "the app default",
                             )
                         }
-                        Text(
+                        if (!markIsTheSchools) Text(
                             if (board) (if (passingMark != null) "This part has its own minimum, overriding the exam's." else "This part follows the exam's minimum rating. Set a custom one to make this part different.")
                             else if (passingMark != null) "Set on this answer key: it overrides the subject's. Changing it also changes which saved scores count as passed."
                             else "This exam follows ${if (subjectMark != null) "the subject's default" else "the app default"}. Set a custom mark to make this exam different.",

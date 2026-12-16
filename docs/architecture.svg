@@ -25,9 +25,6 @@
   <rect x="333" y="156" width="91" height="54" rx="6" fill="#fff" stroke="#a78bfa"/>
   <text x="378" y="178" text-anchor="middle" font-weight="bold" font-size="10" fill="#1e293b">:feature:generator</text>
   <text x="378" y="196" text-anchor="middle" fill="#475569" font-size="9">sheets, keys</text>
-  <rect x="430" y="156" width="91" height="54" rx="6" fill="#fff" stroke="#a78bfa"/>
-  <text x="475" y="178" text-anchor="middle" font-weight="bold" font-size="10" fill="#1e293b">:feature:data</text>
-  <text x="475" y="196" text-anchor="middle" fill="#475569" font-size="9">backup, restore</text>
   <rect x="527" y="156" width="91" height="54" rx="6" fill="#fff" stroke="#a78bfa"/>
   <text x="572" y="178" text-anchor="middle" font-weight="bold" font-size="10" fill="#1e293b">:feature:account</text>
   <text x="572" y="196" text-anchor="middle" fill="#475569" font-size="9">sign-in, sync</text>

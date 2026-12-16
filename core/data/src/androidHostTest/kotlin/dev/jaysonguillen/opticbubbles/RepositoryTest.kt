@@ -805,4 +805,102 @@ class RepositoryTest {
         // ...and the presets are there, with their parts.
         assertEquals(BoardPresets.all.map { it.name }, old.boardPresets().first().map { it.name })
     }
+
+    // ---- A class from the school keeps the passing rate of its year ------------------------------------------------------------------
+
+    /** A scan of 14 right out of 20 (70 percent) in the class, made with a complete key. */
+    private fun scan70(r: Repository, subject: Long, classId: Long): Long {
+        val key = r.key(r.addKey(subject, "Quiz", SheetSpec(20, 4), "A".repeat(20))).let { kotlinx.coroutines.runBlocking { it.first()!! } }
+        r.saveResult(classId, null, key, "A".repeat(14) + "B".repeat(6))
+        return key.id
+    }
+
+    @Test
+    fun aClassFromTheSchoolScoresAtItsOwnRateWhateverTheSubjectOrTheAppSays() = runTest {
+        val r = repo()
+        val subject = r.addSubject("Math")
+        val downloaded = r.saveDownloadedClass("RC1", subject, "7-Rose", passingMark = 75).id
+        scan70(r, subject, downloaded)
+
+        r.setPassingMark(60)                                   // the app's own default says 60 would pass
+        r.setSubjectPassingMark(subject, 60)                   // so would a subject mark
+
+        val result = r.results(downloaded).first().single()
+        assertEquals(75, result.passingMark, "the class's rate wins")
+        assertFalse(result.passed, "70 percent does not pass at 75")
+    }
+
+    @Test
+    fun aLaterYearsLowerRateOnANewClassDoesNotMoveTheOldClassesScores() = runTest {
+        val r = repo()
+        val subject = r.addSubject("Math")
+        val lastYear = r.saveDownloadedClass("RC1", subject, "7-Rose", passingMark = 75).id
+        val key = scan70(r, subject, lastYear)
+
+        val nextYear = r.saveDownloadedClass("RC2", subject, "8-Rose", passingMark = 70).id        // next year the school's rate is 70
+        r.saveResult(nextYear, null, kotlinx.coroutines.runBlocking { r.key(key).first()!! }, "A".repeat(14) + "B".repeat(6))
+
+        assertEquals(listOf(75, false), r.results(lastYear).first().single().let { listOf(it.passingMark, it.passed) }, "last year's scores keep last year's rate")
+        assertEquals(listOf(70, true), r.results(nextYear).first().single().let { listOf(it.passingMark, it.passed) }, "and the new year's own scores use the new rate")
+    }
+
+    @Test
+    fun theRateOfAClassStillInTheCurrentYearFollowsTheSchoolButAClassMadeHereHasNone() = runTest {
+        val r = repo()
+        val subject = r.addSubject("Math")
+        val id = r.saveDownloadedClass("RC1", subject, "7-Rose", passingMark = 75).id
+        assertEquals(75, r.classPassingMark(id).first())
+
+        r.saveDownloadedClass("RC1", subject, "7-Rose", passingMark = 72)                  // the next download, the school changed this year's rate
+        assertEquals(72, r.classPassingMark(id).first())
+
+        val local = r.addClass(subject, "Local class")
+        assertNull(r.classPassingMark(local).first(), "a class made on this device has no rate of its own")
+        r.setPassingMark(80)
+        val key = r.key(r.addKey(subject, "Quiz", SheetSpec(20, 4), "A".repeat(20))).first()!!
+        r.saveResult(local, null, key, "A".repeat(14) + "B".repeat(6))
+        assertEquals(80, r.results(local).first().single().passingMark, "it follows the app's mark, as before")
+    }
+
+    // ---- How a score was checked ------------------------------------------------------------------------------------------------------
+
+    @Test
+    fun aScoreRemembersHowItWasChecked() = runTest {
+        val r = repo()
+        val subject = r.addSubject("Math")
+        val classId = r.addClass(subject, "7-A")
+        val key = r.key(r.addKey(subject, "Quiz", SheetSpec(20, 4), "A".repeat(20))).first()!!
+        r.saveResult(classId, null, key, "A".repeat(20))                                         // nothing said: a camera scan
+        r.saveResult(classId, null, key, "A".repeat(20), source = ScanSource.Upload)
+        val sources = r.results(classId).first().map { it.source }
+        assertEquals(setOf(ScanSource.Camera, ScanSource.Upload), sources.toSet())
+        assertEquals(2, r.resultsOfSubject(subject).first().size)
+        assertEquals(setOf(ScanSource.Camera, ScanSource.Upload), r.resultsOfSubject(subject).first().map { it.source }.toSet())
+    }
+
+    @Test
+    fun aDownloadedScoreKeepsTheSourceTheSchoolGaveIt() = runTest {
+        val r = repo()
+        val subject = r.addSubject("Math")
+        val classId = r.addClass(subject, "7-A")
+        val key = r.key(r.addKey(subject, "Quiz", SheetSpec(20, 4), "A".repeat(20))).first()!!
+        assertTrue(r.saveDownloadedResult("S1", classId, null, key, "A".repeat(20), 5L, 1, ScanSource.Online))
+        assertTrue(r.saveDownloadedResult("S2", classId, null, key, "A".repeat(20), 6L, 2))
+        val bySource = r.results(classId).first().associate { it.scanNo to it.source }
+        assertEquals(ScanSource.Online, bySource[1])
+        assertEquals(ScanSource.Camera, bySource[2], "no source given reads as camera")
+    }
+
+    @Test
+    fun scoresMadeBeforeTheTagExistedReadAsCamera() = runTest {
+        val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
+        driver.execute(null, "CREATE TABLE scanResult (id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT, score INTEGER NOT NULL)", 0)
+        driver.execute(null, "INSERT INTO scanResult(score) VALUES (7)", 0)
+        driver.execute(null, "PRAGMA user_version = 18", 0)
+        OpticBubblesDb.Schema.migrate(driver, 18, OpticBubblesDb.Schema.version)
+        val stored = driver.executeQuery(null, "SELECT source FROM scanResult", { cursor ->
+            app.cash.sqldelight.db.QueryResult.Value(if (cursor.next().value) cursor.getString(0) else null)
+        }, 0).value
+        assertEquals("camera", stored)
+    }
 }

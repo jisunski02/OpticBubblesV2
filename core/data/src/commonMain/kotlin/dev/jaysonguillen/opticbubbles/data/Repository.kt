@@ -64,7 +64,7 @@ class Repository(db: OpticBubblesDb, private val now: () -> Long, private val ne
     fun deleteSubject(id: Long) = q.deleteSubject(id)
 
     fun classes(subjectId: Long): Flow<List<ClassGroup>> =
-        q.selectClassesForSubject(subjectId) { id, sid, name, _ -> ClassGroup(id, sid, name) }.asFlow().mapToList(Dispatchers.Default)
+        q.selectClassesForSubject(subjectId) { id, sid, name, _, _ -> ClassGroup(id, sid, name) }.asFlow().mapToList(Dispatchers.Default)
 
     fun classSummaries(subjectId: Long): Flow<List<ClassSummary>> =
         q.selectClassSummaries(subjectId) { id, sid, name, students, scans -> ClassSummary(id, sid, name, students.toInt(), scans.toInt()) }
@@ -75,7 +75,7 @@ class Repository(db: OpticBubblesDb, private val now: () -> Long, private val ne
             .asFlow().mapToList(Dispatchers.Default)
 
     fun classGroup(id: Long): Flow<ClassGroup?> =
-        q.selectClass(id) { cid, sid, name, _ -> ClassGroup(cid, sid, name) }.asFlow().mapToOneOrNull(Dispatchers.Default)
+        q.selectClass(id) { cid, sid, name, _, _ -> ClassGroup(cid, sid, name) }.asFlow().mapToOneOrNull(Dispatchers.Default)
 
     fun addClass(subjectId: Long, name: String): Long = tx.insertReturningId { q.insertClass(subjectId, name.trim(), now()) }
     fun renameClass(id: Long, name: String) = q.renameClass(name.trim(), id)
@@ -134,16 +134,26 @@ class Repository(db: OpticBubblesDb, private val now: () -> Long, private val ne
         return Downloaded(id, created = true)
     }
 
-    fun saveDownloadedClass(remoteId: String, subjectId: Long, name: String): Downloaded {
+    /**
+     * Saves a class that came from the school, with the passing rate its school year (and term) gives it. Only the classes of the current year are ever downloaded, so a class
+     * of a year that has ended is no longer touched: it keeps the rate it had, and next year's rate cannot change what its scores said.
+     */
+    fun saveDownloadedClass(remoteId: String, subjectId: Long, name: String, passingMark: Int? = null): Downloaded {
         val existing = q.selectClassByRemote(remoteId).executeAsOneOrNull()
         if (existing != null) {
             q.renameClass(name.trim(), existing)
+            q.updateClassPassingMark(passingMark?.coerceIn(1, 100)?.toLong(), existing)
             return Downloaded(existing, created = false)
         }
         val id = addClass(subjectId, name)
+        q.updateClassPassingMark(passingMark?.coerceIn(1, 100)?.toLong(), id)
         q.insertRemoteClass(remoteId, id)
         return Downloaded(id, created = true)
     }
+
+    /** The passing rate a class from the school was set up with, or null for a class made on this device. */
+    fun classPassingMark(classId: Long): Flow<Int?> =
+        q.selectClassPassingMark(classId).asFlow().mapToOneOrNull(Dispatchers.Default).map { it?.passingMark?.toInt() }
 
     fun saveDownloadedStudent(remoteId: String, classId: Long, name: String): Downloaded {
         val existing = q.selectStudentByRemote(remoteId, classId).executeAsOneOrNull()
@@ -194,21 +204,27 @@ class Repository(db: OpticBubblesDb, private val now: () -> Long, private val ne
      * Saves a score that came from the school (made on another device or earlier): scored here from [answers] with the key as it is on this device, remembered by the
      * school's [remoteId] so it is saved once, and never queued to go back up. [studentId] is null for a sheet nobody has been named for yet.
      */
-    fun saveDownloadedResult(remoteId: String, classId: Long, studentId: Long?, key: AnswerKey, answers: String, scannedAt: Long, scanNo: Int?): Boolean {
+    fun saveDownloadedResult(remoteId: String, classId: Long, studentId: Long?, key: AnswerKey, answers: String, scannedAt: Long, scanNo: Int?, source: ScanSource = ScanSource.Camera): Boolean {
         if (remoteId in knownScanIds()) return false
         val score = Scoring.score(key, answers)
         val resultId = tx.insertReturningId {
-            q.insertResult(studentId, subjectOf(classId), key.id, score.correct.toLong(), score.total.toLong(), answers, scannedAt, null, null, scanNo?.toLong(), classId)
+            q.insertResult(studentId, subjectOf(classId), key.id, score.correct.toLong(), score.total.toLong(), answers, scannedAt, null, null, scanNo?.toLong(), classId, source.code)
         }
         q.insertRemoteScan(remoteId, resultId)
         return true
     }
 
+    /**
+     * Sets how a score that came down from the school was checked. A score downloaded before the school said so was saved as a camera scan; this puts the real tag on it the
+     * next time the school's list is read. Scores this device sent up itself are left as they were made.
+     */
+    fun setDownloadedResultSource(remoteId: String, source: ScanSource) = q.updateRemoteScanSource(source.code, remoteId)
+
     /** Remembers that a key made here is now the school's, under the id the server gave it. */
     fun linkPublishedKey(keyId: Long, remoteId: String) = q.insertRemoteKey(remoteId, keyId)
 
     private fun subjectOf(classId: Long): Long =
-        q.selectClass(classId) { _, subjectId, _, _ -> subjectId }.executeAsOneOrNull() ?: error("no class $classId")
+        q.selectClass(classId) { _, subjectId, _, _, _ -> subjectId }.executeAsOneOrNull() ?: error("no class $classId")
 
     fun addStudent(classId: Long, name: String, examineeNo: String = ""): Long = tx.insertReturningId { q.insertStudent(subjectOf(classId), classId, name.trim(), examineeNo.trim()) }
 
@@ -373,10 +389,10 @@ class Repository(db: OpticBubblesDb, private val now: () -> Long, private val ne
 
     private fun toResult(
         id: Long, studentId: Long?, studentName: String?, keyId: Long, keyName: String, score: Long, total: Long,
-        answers: String, at: Long, hasImage: Boolean, hasNameImage: Boolean, scanNo: Long?, passingMark: Long?,
+        answers: String, at: Long, hasImage: Boolean, hasNameImage: Boolean, scanNo: Long?, passingMark: Long?, source: String,
     ) = ScanResult(
         id, studentId, studentName, keyId, keyName, score.toInt(), total.toInt(), answers, at, hasImage, hasNameImage, scanNo?.toInt(),
-        passingMark?.toInt()?.coerceIn(1, 100) ?: DEFAULT_PASSING_MARK,
+        passingMark?.toInt()?.coerceIn(1, 100) ?: DEFAULT_PASSING_MARK, ScanSource.fromCode(source),
     )
 
     /**
@@ -392,10 +408,11 @@ class Repository(db: OpticBubblesDb, private val now: () -> Long, private val ne
         image: ByteArray? = null,
         nameImage: ByteArray? = null,
         scanNo: Int? = null,
+        source: ScanSource = ScanSource.Camera,
     ): Score {
         val score = Scoring.score(key, detected)
         val resultId = tx.insertReturningId {
-            q.insertResult(studentId, subjectOf(classId), key.id, score.correct.toLong(), score.total.toLong(), detected, now(), image, nameImage, scanNo?.toLong(), classId)
+            q.insertResult(studentId, subjectOf(classId), key.id, score.correct.toLong(), score.total.toLong(), detected, now(), image, nameImage, scanNo?.toLong(), classId, source.code)
         }
         // A scan made from the school's answer key in the school's class goes to the school too; anything else stays on this device.
         q.enqueueUpload(resultId, newId(), key.id, classId)
@@ -408,13 +425,13 @@ class Repository(db: OpticBubblesDb, private val now: () -> Long, private val ne
     class PendingUpload(
         val resultId: Long, val clientUuid: String, val serverId: String?, val sentStudent: String?,
         val keyRemoteId: String, val classRemoteId: String, val studentRemoteId: String?,
-        val answers: String, val scannedAt: Long, val scanNo: Int?,
+        val answers: String, val scannedAt: Long, val scanNo: Int?, val source: ScanSource,
     )
 
     class UploadCounts(val waiting: Int, val failed: Int, val firstError: String?)
 
-    fun pendingUploads(): List<PendingUpload> = q.selectPendingUploads { resultId, clientUuid, serverId, sentStudent, keyRemote, classRemote, studentRemote, answers, scannedAt, scanNo ->
-        PendingUpload(resultId, clientUuid, serverId, sentStudent, keyRemote, classRemote, studentRemote, answers, scannedAt, scanNo?.toInt())
+    fun pendingUploads(): List<PendingUpload> = q.selectPendingUploads { resultId, clientUuid, serverId, sentStudent, keyRemote, classRemote, studentRemote, answers, scannedAt, scanNo, source ->
+        PendingUpload(resultId, clientUuid, serverId, sentStudent, keyRemote, classRemote, studentRemote, answers, scannedAt, scanNo?.toInt(), ScanSource.fromCode(source))
     }.executeAsList()
 
     fun uploadCounts(): Flow<UploadCounts> = combine(

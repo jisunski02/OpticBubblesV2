@@ -43,6 +43,9 @@ class NameSheetStore(
     private val observeResults: ObserveSheetAssignResults,
     private val addStudent: AddSheetStudent,
     scope: CoroutineScope,
+    /** The exam being scanned: a student who already has a score for it is refused. Null checks nothing. */
+    private val keyId: Long? = null,
+    private val fromFiles: Boolean = false,
 ) : MviStore<NameSheetState, NameSheetIntent, NameSheetResult, NameSheetEffect>(NameSheetState(), scope) {
     private var observing: Job? = null
 
@@ -54,7 +57,10 @@ class NameSheetStore(
                 launch { observeStudents(classId).collect { dispatch(NameSheetResult.StudentsChanged(it)) } }
                 launch { observeResults(classId).collect { dispatch(NameSheetResult.ResultsChanged(it)) } }
             }
-            is NameSheetIntent.Pick -> send(NameSheetEffect.Chosen(intent.student.id, intent.student.name))
+            is NameSheetIntent.Pick -> {
+                val refusal = keyId?.let { scanTakenRefusal(state.value.results, it, intent.student.id, intent.student.name, fromFiles) }
+                if (refusal != null) dispatch(NameSheetResult.Failed(refusal)) else send(NameSheetEffect.Chosen(intent.student.id, intent.student.name))
+            }
             is NameSheetIntent.AddNew -> scope.launch {
                 when (val outcome = addStudent(classId, intent.name)) {
                     is SchoolOutcome.Success -> send(NameSheetEffect.Chosen(outcome.value, intent.name))

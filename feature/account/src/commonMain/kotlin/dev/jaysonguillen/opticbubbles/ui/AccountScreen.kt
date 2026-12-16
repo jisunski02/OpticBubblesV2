@@ -1,6 +1,40 @@
 package dev.jaysonguillen.opticbubbles.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloudDownload
+import androidx.compose.material.icons.rounded.CloudUpload
+import androidx.compose.material.icons.rounded.Apartment
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Stars
+import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material.icons.rounded.Email
+import androidx.compose.material.icons.rounded.School
+import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import dev.jaysonguillen.opticbubbles.ui.theme.BrandGradient
+import dev.jaysonguillen.opticbubbles.ui.theme.status
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -72,7 +106,11 @@ fun AccountScreen(
 ) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
-        topBar = { OpticTopBar("School account", subtitle = "Your sign-in", onBack = onBack) },
+        topBar = {
+            // The name and role are on the profile card below, so the bar says what the screen is.
+            val signedIn = signInState.session is AccountSessionView.SignedIn
+            OpticTopBar(if (signedIn) "My account" else "School account", subtitle = if (signedIn) "Profile, permissions and sync" else "Your sign-in", onBack = onBack)
+        },
     ) { padding ->
         Column(
             Modifier.fillMaxSize().padding(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding()).verticalScroll(rememberScrollState()).padding(16.dp),
@@ -122,53 +160,127 @@ private fun AccountSignInForm(state: AccountSignInState, onIntent: (AccountSignI
 
 @Composable
 private fun AccountSignedInContent(session: AccountSessionView.SignedIn, state: AccountSignedInState, onIntent: (AccountSignedInIntent) -> Unit) {
-    AppCard {
-        Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(session.schoolName, style = MaterialTheme.typography.titleLarge)
-            Text(session.personLine, style = MaterialTheme.typography.bodyLarge)
-            Text(session.email, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(session.serverUrl, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (session.offline) {
-                Text("Offline: showing what was saved the last time you were connected.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
-            }
-            session.statusProblem?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
-        }
-    }
-    AppCard {
-        Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("What you can do", style = MaterialTheme.typography.titleMedium)
-            if (session.capabilityLines.isEmpty()) Text("Nothing has been switched on for you.", style = MaterialTheme.typography.bodyMedium)
-            for (line in session.capabilityLines) Text(line, style = MaterialTheme.typography.bodyMedium)
-        }
-    }
+    ProfileCard(session)
+    session.statusProblem?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
+    CapabilitiesCard(session)
     AccountDownloadCard(state, onIntent, enabled = !session.offline)
     AccountUploadCard(state, onIntent)
     state.problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-    OutlinedButton(
-        onClick = { onIntent(AccountSignedInIntent.Refresh) },
-        enabled = !state.refreshing,
-        modifier = Modifier.fillMaxWidth().height(48.dp),
-    ) { Text("Refresh") }
-    Button(onClick = { onIntent(AccountSignedInIntent.SignOut) }, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("Sign out") }
+    Button(
+        onClick = { onIntent(AccountSignedInIntent.SignOut) },
+        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.errorContainer, contentColor = MaterialTheme.colorScheme.onErrorContainer),
+        modifier = Modifier.fillMaxWidth().height(52.dp),
+    ) { Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Sign out") }
+}
+
+/** Who is signed in, first: an avatar with their initials, their name and role, then email, the school they belong to and whether the app is connected. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ProfileCard(session: AccountSessionView.SignedIn) {
+    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(BrandGradient).padding(22.dp).testTag("account:profile")) {
+        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Box(Modifier.size(64.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.22f)), contentAlignment = Alignment.Center) {
+                    Text(accountInitials(session.personName), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = Color.White)
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(session.personName, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = Color.White)
+                    Box(Modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.24f)).padding(horizontal = 12.dp, vertical = 4.dp)) {
+                        Text(session.roleTitle, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = Color.White)
+                    }
+                }
+            }
+            ProfileLine(Icons.Rounded.Email, session.email)
+            ProfileLine(Icons.Rounded.School, session.schoolName)
+            ProfileLine(Icons.Rounded.Dns, session.serverUrl)
+            // A faculty member's college and who heads it, or the colleges an admin heads: as pills, not sentences.
+            if (session.departmentName != null || session.headOf.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.testTag("account:department")) {
+                session.departmentName?.let { name -> ProfilePill(Icons.Rounded.Apartment, name, "account:department:name") }
+                session.departmentHead?.let { head -> ProfilePill(Icons.Rounded.Person, head, "account:department:head", "Head of the department") }
+                for (headed in session.headOf) ProfilePill(Icons.Rounded.Stars, headed, "account:head-of:$headed", "Head of $headed")
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val connected = !session.offline && session.statusProblem == null
+                Box(Modifier.clip(CircleShape).background(if (connected) Color(0xFF16A34A) else Color(0xFFDC2626)).padding(horizontal = 12.dp, vertical = 5.dp)) {
+                    Text(if (connected) "Connected" else if (session.offline) "Offline" else "Not active", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = Color.White)
+                }
+            }
+            if (session.offline) Text("Showing what was saved the last time you were connected.", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.9f))
+        }
+    }
+}
+
+@Composable
+private fun ProfilePill(icon: ImageVector, text: String, tag: String, description: String? = null) {
+    Row(
+        Modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.22f)).padding(horizontal = 12.dp, vertical = 6.dp).testTag(tag),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Icon(icon, contentDescription = description, tint = Color.White, modifier = Modifier.size(16.dp))
+        Text(text, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = Color.White)
+    }
+}
+
+@Composable
+private fun ProfileLine(icon: ImageVector, text: String) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Icon(icon, contentDescription = null, tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(18.dp))
+        Text(text, style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.95f))
+    }
+}
+
+/** What the school lets this person do, as chips: green with a tick when on, grey with a cross when off, and a note when it needs approval. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CapabilitiesCard(session: AccountSessionView.SignedIn) {
+    val capabilities = accountCapabilityViews(session.capabilityLines)
+    AccountSection(Icons.Rounded.VerifiedUser, "What you can do", listOf(Color(0xFF0D9488), Color(0xFF4F46E5))) {
+        if (capabilities.isEmpty()) Text("Nothing has been switched on for you.", style = MaterialTheme.typography.bodyMedium)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (capability in capabilities) {
+                val container = if (capability.on) MaterialTheme.status.goodContainer else MaterialTheme.colorScheme.surfaceVariant
+                val content = if (capability.on) MaterialTheme.status.onGoodContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                Surface(shape = CircleShape, color = container, contentColor = content) {
+                    Row(Modifier.padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Icon(if (capability.on) Icons.Rounded.Check else Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Text(capability.label + if (capability.note.startsWith("On, ")) " · ${capability.note.removePrefix("On, ")}" else "", style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** A card with a coloured icon and a title, then its own content: the look of every block on this screen. */
+@Composable
+private fun AccountSection(icon: ImageVector, title: String, colors: List<Color>, content: @Composable ColumnScope.() -> Unit) {
+    AppCard {
+        Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Box(Modifier.size(40.dp).clip(RoundedCornerShape(13.dp)).background(Brush.linearGradient(colors)), contentAlignment = Alignment.Center) {
+                    Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
+                }
+                Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            }
+            content()
+        }
+    }
 }
 
 /** Brings the teacher's classes, students and answer keys from the school onto this device. */
 @Composable
 private fun AccountDownloadCard(state: AccountSignedInState, onIntent: (AccountSignedInIntent) -> Unit, enabled: Boolean) {
-    AppCard {
-        Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Your school's classes", style = MaterialTheme.typography.titleMedium)
-            Text(
-                "Brings your subjects, this school year's classes with their students, and the approved answer keys onto this device. It only adds and updates; nothing you made here is changed or removed.",
-                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            state.downloadReport?.let { Text(it, color = if (state.downloadFailed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium) }
-            Button(
-                onClick = { onIntent(AccountSignedInIntent.DownloadClasses) },
-                enabled = enabled && !state.downloading,
-                modifier = Modifier.fillMaxWidth().height(48.dp),
-            ) { Text(if (state.downloading) "Downloading…" else "Download my classes") }
-        }
+    AccountSection(Icons.Rounded.CloudDownload, "Your school's classes", listOf(Color(0xFF4F46E5), Color(0xFF2563EB))) {
+        Text(
+            "Brings your subjects, this school year's classes with their students, and the approved answer keys onto this device. It only adds and updates; nothing you made here is changed or removed.",
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        state.downloadReport?.let { Text(it, color = if (state.downloadFailed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium) }
+        Button(
+            onClick = { onIntent(AccountSignedInIntent.DownloadClasses) },
+            enabled = enabled && !state.downloading,
+            modifier = Modifier.fillMaxWidth().height(48.dp),
+        ) { Text(if (state.downloading) "Downloading…" else "Download my classes") }
     }
 }
 
@@ -177,19 +289,16 @@ private fun AccountDownloadCard(state: AccountSignedInState, onIntent: (AccountS
 private fun AccountUploadCard(state: AccountSignedInState, onIntent: (AccountSignedInIntent) -> Unit) {
     val current = state.uploads ?: return
     if (current.waiting == 0 && current.failed == 0 && state.sendReport == null) return
-    AppCard {
-        Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Scans for your school", style = MaterialTheme.typography.titleMedium)
-            Text(uploadStatus(current.waiting, current.failed), style = MaterialTheme.typography.bodyMedium)
-            current.firstError?.let { Text("The school said: $it", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-            state.sendReport?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
-            Button(
-                onClick = { onIntent(AccountSignedInIntent.SendNow) },
-                enabled = !state.sending && current.waiting > 0,
-                modifier = Modifier.fillMaxWidth().height(48.dp),
-            ) { Text(if (state.sending) "Sending…" else "Send now") }
-            if (current.failed > 0) OutlinedButton(onClick = { onIntent(AccountSignedInIntent.RetryRefused) }, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("Try the refused ones again") }
-        }
+    AccountSection(Icons.Rounded.CloudUpload, "Scans for your school", listOf(Color(0xFFEA580C), Color(0xFFDB2777))) {
+        Text(uploadStatus(current.waiting, current.failed), style = MaterialTheme.typography.bodyMedium)
+        current.firstError?.let { Text("The school said: $it", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+        state.sendReport?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+        Button(
+            onClick = { onIntent(AccountSignedInIntent.SendNow) },
+            enabled = !state.sending && current.waiting > 0,
+            modifier = Modifier.fillMaxWidth().height(48.dp),
+        ) { Text(if (state.sending) "Sending…" else "Send now") }
+        if (current.failed > 0) OutlinedButton(onClick = { onIntent(AccountSignedInIntent.RetryRefused) }, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("Try the refused ones again") }
     }
 }
 

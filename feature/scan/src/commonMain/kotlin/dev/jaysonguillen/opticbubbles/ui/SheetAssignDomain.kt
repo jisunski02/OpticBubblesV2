@@ -69,7 +69,7 @@ fun studentsWithoutScore(students: List<Student>, results: List<ScanResult>, key
 /** Which exam the "who has no score yet" panel is about: the chosen one, or the only one among the sheets. */
 fun panelExamKeyId(keyFilter: Long?, unassigned: List<ScanResult>): Long? = keyFilter ?: unassigned.map { it.keyId }.distinct().singleOrNull()
 
-/** When one sheet is left for an exam and one student has no score for it, that student is the likely owner; only ever a hint, since a retake gives a second score. */
+/** When one sheet is left for an exam and one student has no score for it, that student is the likely owner; only ever a hint. */
 fun suggestedOwner(sheet: ScanResult, unassigned: List<ScanResult>, missingForExam: List<Student>): Student? =
     if (unassigned.count { it.keyId == sheet.keyId } == 1 && missingForExam.size == 1) missingForExam.single() else null
 

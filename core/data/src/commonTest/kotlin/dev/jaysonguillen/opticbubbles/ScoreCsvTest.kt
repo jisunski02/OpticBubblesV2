@@ -2,6 +2,7 @@ package dev.jaysonguillen.opticbubbles
 
 import dev.jaysonguillen.opticbubbles.data.Dates
 import dev.jaysonguillen.opticbubbles.data.ScanResult
+import dev.jaysonguillen.opticbubbles.data.ScanSource
 import dev.jaysonguillen.opticbubbles.data.ScoreCsv
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -28,11 +29,22 @@ class ScoreCsvTest {
     @Test
     fun headerRowsAndPercentages() {
         val csv = ScoreCsv.build(listOf(result("Ana Cruz", "Quiz 1", 17, 20)), offsetFor = { 0 })
-        assertEquals("﻿Student,Exam,Score,Total,Percent,Result,Date\r\nAna Cruz,Quiz 1,17,20,85.0,Passed,2026-10-24 03:50\r\n", csv)
+        assertEquals("﻿Student,Exam,Score,Total,Percent,Result,Date,Checked by\r\nAna Cruz,Quiz 1,17,20,85.0,Passed,2026-10-24 03:50,Camera scan\r\n", csv)
         assertEquals("66.7", ScoreCsv.percent(100, 150))
         assertEquals("100.0", ScoreCsv.percent(20, 20))
         assertEquals("0.0", ScoreCsv.percent(0, 20))
         assertEquals("0.0", ScoreCsv.percent(0, 0))
+    }
+
+    @Test
+    fun theCheckedByColumnSaysHowEachScoreWasChecked() {
+        val rows = listOf(
+            result("Ana", "Quiz", 1, 2).copy(source = ScanSource.Upload),
+            result("Ben", "Quiz", 1, 2).copy(source = ScanSource.Online),
+            result("Cy", "Quiz", 1, 2),
+        )
+        val labels = ScoreCsv.build(rows, offsetFor = { 0 }).lines().filter { it.isNotBlank() }.drop(1).map { it.split(",").last() }
+        assertEquals(listOf("Uploaded picture", "Online assessment", "Camera scan"), labels)
     }
 
     @Test

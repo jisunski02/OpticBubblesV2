@@ -15,7 +15,15 @@ interface KeyEditorRepository {
     suspend fun addKey(subjectId: Long, name: String, spec: SheetSpec, answers: String, alsoAccept: String, maxCorrect: Int, passingMark: Int?): Long
     suspend fun updateKey(keyId: Long, name: String, spec: SheetSpec, answers: String, alsoAccept: String, maxCorrect: Int, passingMark: Int?)
     suspend fun setKeyWeight(keyId: Long, weight: Int)
+    /** The names of the other answer keys of this subject (not [exceptKeyId], the one being changed). */
+    suspend fun otherKeyNames(subjectId: Long, exceptKeyId: Long?): List<String> = emptyList()
 }
+
+/** Every exam has its own answer key, and a subject cannot have two with the same name (capital letters and spaces at the ends do not count). */
+fun keyNameTaken(otherNames: List<String>, name: String): Boolean = otherNames.any { it.trim().equals(name.trim(), ignoreCase = true) }
+
+fun keyNameTakenMessage(name: String): String = "This subject already has an answer key called \"${name.trim()}\". Each exam has its own key, so give this one a different name."
+
 
 /** A key that was just saved, and whether this save made it. */
 data class KeyEditorSaved(val keyId: Long, val created: Boolean)
@@ -41,7 +49,13 @@ class ObserveKeySubjectMark(private val repository: KeyEditorRepository) {
 
 /** Saves a key on the device: makes it when [keyId] is null, otherwise updates it. */
 class SaveKeyOnDevice(private val repository: KeyEditorRepository) {
-    suspend operator fun invoke(subjectId: Long, keyId: Long?, draft: KeyEditorDraft): SchoolOutcome<KeyEditorSaved> = generatorOutcomeOf {
+    suspend operator fun invoke(subjectId: Long, keyId: Long?, draft: KeyEditorDraft): SchoolOutcome<KeyEditorSaved> {
+        // A board exam's parts are named by their position, so the rule is for a subject's own exams only.
+        if (draft.weight == null && keyNameTaken(repository.otherKeyNames(subjectId, keyId), draft.name)) return SchoolOutcome.Failure(keyNameTakenMessage(draft.name))
+        return saveChecked(subjectId, keyId, draft)
+    }
+
+    private suspend fun saveChecked(subjectId: Long, keyId: Long?, draft: KeyEditorDraft): SchoolOutcome<KeyEditorSaved> = generatorOutcomeOf {
         val savedId = if (keyId == null) {
             repository.addKey(subjectId, draft.name, draft.spec, draft.answers, draft.alsoAccept, draft.maxCorrect, draft.passingMark)
         } else {
@@ -89,4 +103,6 @@ class LocalKeyEditorRepository(private val repo: Repository) : KeyEditorReposito
     override suspend fun setKeyWeight(keyId: Long, weight: Int) {
         repo.setKeyWeight(keyId, weight)
     }
+    override suspend fun otherKeyNames(subjectId: Long, exceptKeyId: Long?): List<String> =
+        repo.keys(subjectId).first().filter { it.id != exceptKeyId }.map { it.name }
 }

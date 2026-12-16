@@ -3,6 +3,7 @@ package dev.jaysonguillen.opticbubbles.ui
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import dev.jaysonguillen.opticbubbles.data.AnswerKey
 import dev.jaysonguillen.opticbubbles.data.Repository
+import dev.jaysonguillen.opticbubbles.data.ScanSource
 import dev.jaysonguillen.opticbubbles.data.openDatabase
 import dev.jaysonguillen.opticbubbles.db.OpticBubblesDb
 import dev.jaysonguillen.opticbubbles.network.DeviceInfo
@@ -85,8 +86,8 @@ class ScanUploaderTest {
         return Setup(session, classId, repository.keys(subject.id).first().single(), ana)
     }
 
-    private fun save(setup: Setup, studentId: Long?, answers: String = "ABCDABCDABCDABCDABCA", image: ByteArray? = byteArrayOf(1, 2, 3), nameImage: ByteArray? = null) =
-        repository.saveResult(setup.classId, studentId, setup.key, answers, image, nameImage, scanNo = 3)
+    private fun save(setup: Setup, studentId: Long?, answers: String = "ABCDABCDABCDABCDABCA", image: ByteArray? = byteArrayOf(1, 2, 3), nameImage: ByteArray? = null, source: ScanSource = ScanSource.Camera) =
+        repository.saveResult(setup.classId, studentId, setup.key, answers, image, nameImage, scanNo = 3, source = source)
 
     @Test
     fun aScanFromTheSchoolsKeyAndClassIsQueuedButOnesMadeHereAreNot() = runTest {
@@ -122,6 +123,15 @@ class ScanUploaderTest {
         assertEquals("CQ==", body["images"]!!.jsonObject["name"]!!.jsonPrimitive.content)
         assertFalse(body.containsKey("score"), "the server scores it itself")
         assertEquals(0, repository.uploadCounts().first().waiting)
+    }
+
+    @Test
+    fun theUploadSaysHowTheSheetWasTaken() = runTest {
+        val setup = downloaded()
+        save(setup, setup.ana)                                      // nothing said: a camera scan
+        save(setup, null, source = ScanSource.Upload)
+        ScanUploader(setup.session, repository).run()
+        assertEquals(listOf("camera", "upload"), sent.map { it.second["source"]!!.jsonPrimitive.content })
     }
 
     @Test
@@ -196,6 +206,49 @@ class ScanUploaderTest {
 
         repository.retryFailedUploads()
         assertEquals(1, repository.uploadCounts().first().waiting)
+    }
+
+    @Test
+    fun aSheetForAStudentWhoAlreadyHasAScoreIsRefusedWithTheSchoolsWordsAndNotTriedAgain() = runTest {
+        val setup = downloaded()
+        save(setup, setup.ana)
+        val reason = "Ana Cruz already has a score for this exam (Online, Dec 9). A student can only take an exam once."
+        respondWith = { HttpStatusCode.Conflict to """{"error":{"code":"already_taken","message":"$reason"}}""" }
+        val report = ScanUploader(setup.session, repository).run()
+
+        assertEquals(UploadReport(uploaded = 0, named = 0, refused = 1, stoppedEarly = false), report)
+        val counts = repository.uploadCounts().first()
+        assertEquals(0, counts.waiting)
+        assertEquals(1, counts.failed)
+        assertEquals(reason, counts.firstError)
+        ScanUploader(setup.session, repository).run()
+        assertEquals(1, sent.size, "the refused one is not sent again")
+    }
+
+    @Test
+    fun anOnlineAssessmentInProgressRefusesTheUploadWithTheSchoolsWords() = runTest {
+        val setup = downloaded()
+        save(setup, setup.ana)
+        val reason = "Ana Cruz is taking this exam online and has not finished."
+        respondWith = { HttpStatusCode.Conflict to """{"error":{"code":"taking_online","message":"$reason"}}""" }
+        val report = ScanUploader(setup.session, repository).run()
+        assertEquals(1, report.refused)
+        assertEquals(reason, repository.uploadCounts().first().firstError)
+    }
+
+    @Test
+    fun namingASentSheetAfterwardsIsRefusedTheSameWayWhenTheStudentAlreadyHasAScore() = runTest {
+        val setup = downloaded()
+        save(setup, studentId = null)
+        ScanUploader(setup.session, repository).run()
+        repository.assignResult(repository.results(setup.classId).first().single().id, setup.ana)
+        val reason = "Ana Cruz already has a score for this exam (Camera, Dec 9). A student can only take an exam once."
+        respondWith = { HttpStatusCode.Conflict to """{"error":{"code":"already_taken","message":"$reason"}}""" }
+        val report = ScanUploader(setup.session, repository).run()
+        assertEquals(1, report.refused)
+        assertEquals(reason, repository.uploadCounts().first().firstError)
+        ScanUploader(setup.session, repository).run()
+        assertEquals(2, sent.size, "the refused naming is not sent again")
     }
 
     @Test

@@ -67,6 +67,8 @@ class SheetAssignStore(
     private val assignToNewStudent: AssignSheetToNewStudent,
     private val deleteSheet: DeleteScannedSheet,
     scope: CoroutineScope,
+    /** A computer has no camera, so a camera score is worded "Scan" there. */
+    private val fromFiles: Boolean = false,
 ) : MviStore<SheetAssignState, SheetAssignIntent, SheetAssignResult, Nothing>(SheetAssignState(keyFilter = keyFilter), scope) {
     private var observing: Job? = null
     private var namedKeyId: Long? = null
@@ -90,6 +92,7 @@ class SheetAssignStore(
             is SheetAssignIntent.Choose -> dispatch(SheetAssignResult.ChooserChanged(intent.sheet))
             SheetAssignIntent.CloseChooser -> dispatch(SheetAssignResult.ChooserChanged(null))
             is SheetAssignIntent.PickStudent -> state.value.choosing?.let { sheet ->
+                if (refuseTaken(sheet.keyId, intent.student)) return
                 dispatch(SheetAssignResult.ChooserChanged(null))
                 scope.launch { report(assignSheet(sheet.id, intent.student.id)) }
             }
@@ -97,13 +100,24 @@ class SheetAssignStore(
                 dispatch(SheetAssignResult.ChooserChanged(null))
                 scope.launch { report(assignToNewStudent(classId, sheet.id, intent.name)) }
             }
-            is SheetAssignIntent.Assign -> scope.launch { report(assignSheet(intent.resultId, intent.student.id)) }
+            is SheetAssignIntent.Assign -> {
+                val sheetKeyId = state.value.results.firstOrNull { it.id == intent.resultId }?.keyId
+                if (sheetKeyId != null && refuseTaken(sheetKeyId, intent.student)) return
+                scope.launch { report(assignSheet(intent.resultId, intent.student.id)) }
+            }
             is SheetAssignIntent.Delete -> scope.launch { report(deleteSheet(intent.resultId)) }
             is SheetAssignIntent.LoadNameImage -> if (nameImagesAsked.add(intent.resultId)) scope.launch {
                 val outcome = loadNameImage(intent.resultId)
                 if (outcome is SchoolOutcome.Success) outcome.value?.let { dispatch(SheetAssignResult.NameImageLoaded(intent.resultId, it)) }
             }
         }
+    }
+
+    /** One score per student per exam: a student who already has one is refused here as well, whatever the picker showed. True when refused. */
+    private fun refuseTaken(keyId: Long, student: Student): Boolean {
+        val refusal = scanTakenRefusal(state.value.results, keyId, student.id, student.name, fromFiles) ?: return false
+        dispatch(SheetAssignResult.Failed(refusal))
+        return true
     }
 
     private fun report(outcome: SchoolOutcome<Unit>) {

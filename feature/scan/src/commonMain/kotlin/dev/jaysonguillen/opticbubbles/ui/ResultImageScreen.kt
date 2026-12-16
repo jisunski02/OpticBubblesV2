@@ -33,6 +33,8 @@ fun ResultImageHost(
     studentName: String?,
     transfer: DataTransfer,
     onBack: () -> Unit,
+    /** An online score has no paper: its answers are listed instead of a marked sheet. */
+    online: Boolean = false,
 ) {
     val store = rememberScreenStore("resultImage-$resultId") { scope ->
         val repository = ResultImageDataRepository(repo)
@@ -48,7 +50,7 @@ fun ResultImageHost(
             }
         }
     }
-    ResultImageScreen(state, store::onIntent, title, answers, studentName, transfer.available, onBack)
+    ResultImageScreen(state, store::onIntent, title, answers, studentName, transfer.available, onBack, online)
 }
 
 /**
@@ -64,7 +66,12 @@ fun ResultImageScreen(
     studentName: String?,
     canShare: Boolean,
     onBack: () -> Unit,
+    online: Boolean = false,
 ) {
+    if (online) {
+        OnlineAnswersScreen(title, answers, state.key, onBack)
+        return
+    }
     val bytes = state.photoBytes
     val image = remember(bytes) { bytes?.let(::decodeImage) }
     val answerKey = state.key
@@ -84,7 +91,7 @@ fun ResultImageScreen(
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         topBar = {
             OpticTopBar(
-                title, subtitle = "Photo of the sheet. Green is correct, red is wrong. Pinch to zoom.", onBack = onBack,
+                title, subtitle = "Pinch to zoom", onBack = onBack,
                 actions = {
                     if (answerKey != null) IconButton(onClick = { onIntent(ResultImageIntent.ShowPhoto(false)) }) { Icon(Icons.Rounded.ViewAgenda, contentDescription = "Show the marked sheet") }
                     if (canShare && bytes != null) {

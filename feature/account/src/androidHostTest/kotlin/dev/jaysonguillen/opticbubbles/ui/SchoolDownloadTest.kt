@@ -2,6 +2,7 @@ package dev.jaysonguillen.opticbubbles.ui
 
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import dev.jaysonguillen.opticbubbles.data.Repository
+import dev.jaysonguillen.opticbubbles.data.ScanSource
 import dev.jaysonguillen.opticbubbles.data.openDatabase
 import dev.jaysonguillen.opticbubbles.db.OpticBubblesDb
 import dev.jaysonguillen.opticbubbles.network.DeviceInfo
@@ -16,6 +17,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class SchoolDownloadTest {
@@ -26,9 +28,10 @@ class SchoolDownloadTest {
     private val asked = mutableListOf<String>()
 
     private fun reset(
+        // The server sends no mark for a subject or an exam any more; an older one might still, and it is ignored.
         subjects: String = """[{"id":"SUB1","name":"Mathematics","passing_mark":60,"archived":false}]""",
-        years: String = """[{"id":"Y1","label":"2026-2027","is_current":true},{"id":"Y0","label":"2025-2026","is_current":false}]""",
-        classes: String = """[{"id":"C1","name":"7-Rose","subject":{"id":"SUB1","name":"Mathematics"},"archived":false}]""",
+        years: String = """[{"id":"Y1","label":"2026-2027","is_current":true,"passing_mark":75},{"id":"Y0","label":"2025-2026","is_current":false}]""",
+        classes: String = """[{"id":"C1","name":"7-Rose","subject":{"id":"SUB1","name":"Mathematics"},"passing_mark":75,"archived":false}]""",
         roster: String = """[{"id":"ST1","name":"Ana Cruz","archived":false,"enrollment":"enrolled"},{"id":"ST2","name":"Ben Reyes","archived":false,"enrollment":"enrolled"}]""",
         keys: String = """[{"id":"K1","status":"approved","archived":false}]""",
         key: String = """{"id":"K1","name":"Quiz 1","questions":20,"choices":4,"max_correct":2,"passing_mark":70,"answers":"ABCDABCDABCDABCDABCD","also_accept":["B","","","","","","","","","","","","","","","","","","",""]}""",
@@ -72,16 +75,45 @@ class SchoolDownloadTest {
         assertEquals("Added 1 subject, 1 class, 2 students, 1 answer key.", summary.describe())
         val subject = repository.subjects().first().single()
         assertEquals("Mathematics", subject.name)
-        assertEquals(60, repository.subjectPassingMark(subject.id).first())
+        assertEquals(75, repository.passingMark().first(), "the app's own mark follows the school's rate for the current year (Settings only shows it)")
+        assertEquals(75, repository.subjectPassingMark(subject.id).first(), "the subject shows its classes' one rate, not a mark of its own")
         val schoolClass = repository.classes(subject.id).first().single()
         assertEquals("7-Rose", schoolClass.name)
+        assertEquals(75, repository.classPassingMark(schoolClass.id).first(), "the class keeps the rate of its school year")
         assertEquals(listOf("Ana Cruz", "Ben Reyes"), repository.students(schoolClass.id).first().map { it.name }.sorted())
         val key = repository.keys(subject.id).first().single()
         assertEquals("Quiz 1", key.name)
         assertEquals("ABCDABCDABCDABCDABCD", key.answers)
         assertEquals(2, key.maxCorrect)
-        assertEquals(70, key.passingMark)
+        assertNull(key.passingMark, "an exam has no mark of its own: a mark the server still sent is ignored")
         assertTrue(key.accepts(0, 'B'), "the extra accepted letter came across")
+    }
+
+    @Test
+    fun aLaterDownloadUpdatesThisYearsRateButANewYearsLowerRateNeverMovesAClassOfAnEndedYear() = runTest {
+        reset()
+        SchoolDownload(signedIn(), repository).run()
+        val subject = repository.subjects().first().single()
+        val rose = repository.classes(subject.id).first().single()
+
+        // Mid-year the school changes this year's rate: the class follows it.
+        reset(classes = """[{"id":"C1","name":"7-Rose","subject":{"id":"SUB1","name":"Mathematics"},"passing_mark":72,"archived":false}]""")
+        SchoolDownload(signedIn(), repository).run()
+        assertEquals(72, repository.classPassingMark(rose.id).first())
+
+        // The next year: the school's current year is the new one, so only its classes are downloaded. The old class is not touched and keeps its rate.
+        reset(
+            years = """[{"id":"Y2","label":"2027-2028","is_current":true},{"id":"Y1","label":"2026-2027","is_current":false}]""",
+            classes = """[{"id":"C2","name":"8-Rose","subject":{"id":"SUB1","name":"Mathematics"},"passing_mark":70,"archived":false}]""",
+        )
+        answers["/v1/classes?school_year=Y2"] = """{"classes":[{"id":"C2","name":"8-Rose","subject":{"id":"SUB1","name":"Mathematics"},"passing_mark":70,"archived":false}]}"""
+        answers["/v1/classes/C2/students"] = """{"students":[]}"""
+        answers["/v1/classes/C2/scans?limit=100&offset=0"] = """{"scans":[]}"""
+        SchoolDownload(signedIn(), repository).run()
+
+        assertEquals(72, repository.classPassingMark(rose.id).first(), "last year's class keeps last year's rate")
+        val next = repository.classes(subject.id).first().single { it.name == "8-Rose" }
+        assertEquals(70, repository.classPassingMark(next.id).first(), "and the new class has the new year's")
     }
 
     @Test
@@ -109,6 +141,43 @@ class SchoolDownloadTest {
         assertEquals(0, SchoolDownload(session, repository).run().scans.added, "the same sheets are not saved twice")
         assertEquals(2, repository.results(classId).first().size)
         assertTrue(asked.none { it.startsWith("/v1/scans/") }, "and their details are not fetched again: $asked")
+    }
+
+    @Test
+    fun aDownloadedScoreKeepsHowTheSchoolSaysItWasChecked() = runTest {
+        reset()
+        answers["/v1/classes/C1/scans?limit=100&offset=0"] = """{"scans":[{"id":"SC1","key":{"id":"K1","name":"Quiz 1"},"student":{"id":"ST1","name":"Ana Cruz"}},{"id":"SC2","key":{"id":"K1","name":"Quiz 1"},"student":{"id":"ST2","name":"Ben Reyes"}},{"id":"SC3","key":{"id":"K1","name":"Quiz 1"},"student":null}]}"""
+        answers["/v1/classes/C1/scans?limit=100&offset=3"] = """{"scans":[]}"""
+        answers["/v1/scans/SC1"] = """{"id":"SC1","key":{"id":"K1","name":"Quiz 1"},"student":{"id":"ST1","name":"Ana Cruz"},"answers":"ABCDABCDABCDABCDABCD","scan_no":1,"scanned_at":"2026-10-09T09:00:00Z","source":"online"}"""
+        answers["/v1/scans/SC2"] = """{"id":"SC2","key":{"id":"K1","name":"Quiz 1"},"student":{"id":"ST2","name":"Ben Reyes"},"answers":"ABCDABCDABCDABCDABCD","scan_no":2,"scanned_at":"2026-10-09T09:05:00Z","source":"upload"}"""
+        // An older server says nothing about it; a source this version does not know reads the same way.
+        answers["/v1/scans/SC3"] = """{"id":"SC3","key":{"id":"K1","name":"Quiz 1"},"student":null,"answers":"ABCDABCDABCDABCDABCD","scan_no":3,"scanned_at":"2026-10-09T09:10:00Z"}"""
+        SchoolDownload(signedIn(), repository).run()
+
+        val classId = repository.classes(repository.subjects().first().single().id).first().single().id
+        val results = repository.results(classId).first()
+        assertEquals(ScanSource.Online, results.single { it.studentName == "Ana Cruz" }.source)
+        assertEquals(ScanSource.Upload, results.single { it.studentName == "Ben Reyes" }.source)
+        assertEquals(ScanSource.Camera, results.single { it.studentName == null }.source)
+    }
+
+    @Test
+    fun aScoreSavedBeforeTheSchoolSaidHowItWasCheckedGetsItsRealTagOnTheNextDownload() = runTest {
+        reset()
+        // Ana's sheet was downloaded earlier, when nothing said how it was checked, so it was kept as a camera scan.
+        answers["/v1/classes/C1/scans?limit=100&offset=0"] = """{"scans":[{"id":"SC1","key":{"id":"K1","name":"Quiz 1"},"student":{"id":"ST1","name":"Ana Cruz"}}]}"""
+        answers["/v1/classes/C1/scans?limit=100&offset=1"] = """{"scans":[]}"""
+        answers["/v1/scans/SC1"] = """{"id":"SC1","key":{"id":"K1","name":"Quiz 1"},"student":{"id":"ST1","name":"Ana Cruz"},"answers":"ABCDABCDABCDABCDABCD","scan_no":1,"scanned_at":"2026-10-09T09:00:00Z"}"""
+        SchoolDownload(signedIn(), repository).run()
+        val classId = repository.classes(repository.subjects().first().single().id).first().single().id
+        assertEquals(ScanSource.Camera, repository.results(classId).first().single().source)
+
+        // Now the school's list says it was an online assessment.
+        answers["/v1/classes/C1/scans?limit=100&offset=0"] = """{"scans":[{"id":"SC1","key":{"id":"K1","name":"Quiz 1"},"student":{"id":"ST1","name":"Ana Cruz"},"source":"online"}]}"""
+        SchoolDownload(signedIn(), repository).run()
+
+        assertEquals(ScanSource.Online, repository.results(classId).first().single().source, "the tag is corrected without saving the sheet twice")
+        assertEquals(1, repository.results(classId).first().size)
     }
 
     @Test

@@ -2,6 +2,9 @@ package dev.jaysonguillen.opticbubbles.ui
 
 import dev.jaysonguillen.opticbubbles.network.ApiException
 import dev.jaysonguillen.opticbubbles.network.Account
+import dev.jaysonguillen.opticbubbles.network.DepartmentInfo
+import dev.jaysonguillen.opticbubbles.network.DepartmentRef
+import dev.jaysonguillen.opticbubbles.network.PersonRef
 import dev.jaysonguillen.opticbubbles.network.Capability
 import dev.jaysonguillen.opticbubbles.network.Policy
 import dev.jaysonguillen.opticbubbles.network.SchoolInfo
@@ -23,7 +26,7 @@ import kotlin.test.assertTrue
 @OptIn(ExperimentalCoroutinesApi::class)
 class AccountMviTest {
     private val signedOut = AccountSessionView.SignedOut(null)
-    private val signedIn = AccountSessionView.SignedIn("Mapua High", "Ana Cruz · Faculty", "ana@example.test", "https://school.example", false, null, listOf("Add students: On"))
+    private val signedIn = AccountSessionView.SignedIn("Mapua High", "Ana Cruz", "Faculty", "Ana Cruz · Faculty", "ana@example.test", "https://school.example", false, null, listOf("Add students: On"))
 
     private class FakeAccountRepository(initial: AccountSessionView) : AccountSignInRepository, AccountSignedInRepository {
         val session = MutableStateFlow(initial)
@@ -36,7 +39,7 @@ class AccountMviTest {
         override suspend fun signIn(serverUrl: String, school: String, email: String, password: String) {
             calls += "sign in $serverUrl $school $email"
             failure?.let { throw it }
-            session.value = AccountSessionView.SignedIn("School", "Person", email, serverUrl, false, null, emptyList())
+            session.value = AccountSessionView.SignedIn("School", "Person", "Faculty", "Person", email, serverUrl, false, null, emptyList())
         }
         override suspend fun acceptInvitation(serverUrl: String, code: String, name: String, password: String) {
             calls += "accept $code $name"
@@ -64,6 +67,8 @@ class AccountMviTest {
         val view = accountSessionViewOf(SessionState.SignedIn(Account(UserInfo("u", "Ana Cruz", "ana@example.test", "faculty"), SchoolInfo("s", "Mapua High"), policy), "https://x", offline = true))
         view as AccountSessionView.SignedIn
         assertEquals("Ana Cruz · Faculty", view.personLine)
+        assertEquals("Ana Cruz", view.personName)
+        assertEquals("Faculty", view.roleTitle)
         assertEquals("This account is disabled.", view.statusProblem)
         assertTrue(view.offline)
         assertEquals(2, view.capabilityLines.size)
@@ -201,5 +206,33 @@ class AccountMviTest {
         val cleared = reduceAccountSignedIn(state, AccountSignedInResult.Cleared)
         assertNull(cleared.sendReport)
         assertEquals(counts, cleared.uploads)
+    }
+
+    @Test
+    fun theAccountLeadsWithThePersonAndTheirRoleNotTheSchool() {
+        assertEquals("AC", accountInitials("Ana Cruz"))
+        assertEquals("DT", accountInitials("  Demo   Teacher "))
+        assertEquals("M", accountInitials("Madonna"))
+        assertEquals("?", accountInitials("  "))
+        val views = accountCapabilityViews(listOf("Add students: On", "Release results: On, needs approval", "Make answer keys: Off"))
+        assertEquals(listOf(true, true, false), views.map { it.on })
+        assertEquals("Release results", views[1].label)
+        assertEquals("On, needs approval", views[1].note)
+    }
+
+    @Test
+    fun aFacultyMembersDepartmentAndItsHeadAndAnAdminsHeadshipsAreCarriedToTheScreen() {
+        val policy = Policy(1, "active", emptyMap(), "2030-01-01")
+        val faculty = UserInfo("u", "Ana Cruz", "ana@example.test", "faculty", department = DepartmentInfo("d", "College of Engineering", PersonRef("h", "Dean Reyes")))
+        val facultyView = accountSessionViewOf(SessionState.SignedIn(Account(faculty, SchoolInfo("s", "Mapua High"), policy), "https://x")) as AccountSessionView.SignedIn
+        assertEquals(Triple("College of Engineering", "Dean Reyes", emptyList<String>()), Triple(facultyView.departmentName, facultyView.departmentHead, facultyView.headOf))
+
+        val admin = UserInfo("a", "Dean Reyes", "dean@example.test", "admin", heads = listOf(DepartmentRef("d", "College of Engineering"), DepartmentRef("e", "College of Business Administration")))
+        val adminView = accountSessionViewOf(SessionState.SignedIn(Account(admin, SchoolInfo("s", "Mapua High"), policy), "https://x")) as AccountSessionView.SignedIn
+        assertEquals(listOf("College of Engineering", "College of Business Administration"), adminView.headOf)
+        assertEquals(null, adminView.departmentName)
+
+        val none = accountSessionViewOf(SessionState.SignedIn(Account(UserInfo("o", "Old", "o@example.test", "faculty"), SchoolInfo("s", "Mapua High"), policy), "https://x")) as AccountSessionView.SignedIn
+        assertEquals(null, none.departmentName, "an older server tells nothing: the account screen simply shows no department")
     }
 }

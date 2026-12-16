@@ -32,6 +32,7 @@ class ClassRosterMviTest {
         val results = MutableStateFlow(listOf<ScanResult>())
         val sort = MutableStateFlow(StudentSort.LAST_NAME)
         val options = MutableStateFlow(listOf<ClassOption>())
+        val classMark = MutableStateFlow<Int?>(null)
         val calls = mutableListOf<String>()
         override fun students(classId: Long) = students
         override fun keys(subjectId: Long) = keys
@@ -39,6 +40,7 @@ class ClassRosterMviTest {
         override fun studentSort() = sort
         override fun classOptions() = options
         override fun subjectPassingMark(subjectId: Long) = MutableStateFlow<Int?>(null)
+        override fun classPassingMark(classId: Long) = classMark
         override suspend fun setStudentSort(sort: StudentSort) { calls += "sort $sort" }
         override suspend fun addStudent(classId: Long, name: String, examineeNo: String) { calls += "add $classId $name $examineeNo" }
         override suspend fun renameStudent(studentId: Long, name: String) { calls += "rename $studentId $name" }
@@ -169,5 +171,26 @@ class ClassRosterMviTest {
         assertEquals(ClassRosterDialog.Copying(mapOf(7L to 2)), store.state.value.dialog)
         store.onIntent(ClassRosterIntent.CopyFrom(ClassOption(7, "7-B", 2)))
         assertEquals("Added 2 students from 7-B", store.state.value.notice)
+    }
+
+    // ---- One passing rate ------------------------------------------------------------------------------------------------------------
+
+    @Test
+    fun aClassFromTheSchoolShowsItsOneRateWhateverTheExamsSayAndAClassMadeHereShowsTheExamsOrNothingWhenTheyDiffer() {
+        assertEquals(75, classRosterShownPassingMark(classMark = 75, viewKeyMark = 60, examMarks = listOf(60, 80), appMark = 50), "the school's rate beats everything")
+        assertEquals(60, classRosterShownPassingMark(null, viewKeyMark = 60, examMarks = listOf(60, 80), appMark = 50), "the exam in view")
+        assertEquals(70, classRosterShownPassingMark(null, null, examMarks = listOf(70, 70), appMark = 50), "every exam shares it")
+        assertEquals(50, classRosterShownPassingMark(null, null, examMarks = emptyList(), appMark = 50), "no exam yet: the app's")
+        assertNull(classRosterShownPassingMark(null, null, examMarks = listOf(60, 80), appMark = 50), "the only case with more than one")
+    }
+
+    @Test
+    fun theStoreCarriesTheClassesRateFromTheRepository() = kotlinx.coroutines.test.runTest(kotlinx.coroutines.test.UnconfinedTestDispatcher()) {
+        val fake = FakeRoster()
+        fake.classMark.value = 72
+        val store = store(fake, backgroundScope)
+        store.onIntent(ClassRosterIntent.Start)
+
+        assertEquals(72, store.state.value.content.classPassingMark)
     }
 }

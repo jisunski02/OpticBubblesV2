@@ -189,7 +189,7 @@ private fun ItemRow(item: ItemStat, modifier: Modifier = Modifier) {
                 )
                 val skipped = item.blank + item.multiple
                 Text(
-                    "${item.correct} of ${item.total} got it right" + if (skipped > 0) " · $skipped blank, double or partly shaded" else "",
+                    "${item.correct} of ${item.total}" + if (skipped > 0) " · $skipped blank, double or partly shaded" else "",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

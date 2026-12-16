@@ -43,9 +43,10 @@ fun NameSheetHost(
     onRescan: () -> Unit,
 ) {
     val coroutineScope = rememberCoroutineScope()
-    val store = remember(classId) {
+    val fromFiles = LocalScanFromFiles.current
+    val store = remember(classId, key.id) {
         val repository = SheetAssignDataRepository(repo)
-        NameSheetStore(classId, ObserveSheetAssignStudents(repository), ObserveSheetAssignResults(repository), AddSheetStudent(repository), coroutineScope)
+        NameSheetStore(classId, ObserveSheetAssignStudents(repository), ObserveSheetAssignResults(repository), AddSheetStudent(repository), coroutineScope, key.id, fromFiles)
     }
     val state by store.state.collectAsState()
     val currentOnChosen by rememberUpdatedState(onChosen)
@@ -92,6 +93,7 @@ fun NameSheetDialog(
                     InfoPill("${score.correct} of ${score.total}")
                     PassPill(score.correct, score.total, key.effectivePassingMark)
                 }
+                state.problem?.let { problem -> Text(problem, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
                 Row(
                     Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).background(Color.White)
                         .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.medium),

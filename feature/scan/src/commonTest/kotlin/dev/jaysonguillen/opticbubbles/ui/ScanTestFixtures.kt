@@ -2,6 +2,7 @@ package dev.jaysonguillen.opticbubbles.ui
 
 import dev.jaysonguillen.opticbubbles.data.AnswerKey
 import dev.jaysonguillen.opticbubbles.data.ScanResult
+import dev.jaysonguillen.opticbubbles.data.ScanSource
 import dev.jaysonguillen.opticbubbles.data.Student
 import dev.jaysonguillen.opticbubbles.sheet.SheetSpec
 
@@ -10,5 +11,5 @@ internal fun scanTestKey(id: Long = 1, answers: String = "A".repeat(20)) = Answe
 
 internal fun scanTestStudent(id: Long, name: String = "Student $id") = Student(id, 1, name, classId = 1)
 
-internal fun scanTestResult(id: Long, studentId: Long?, keyId: Long = 1, scannedAt: Long = id) =
-    ScanResult(id, studentId, studentId?.let { "Student $it" }, keyId, "Quiz $keyId", 10, 20, "A".repeat(20), scannedAt)
+internal fun scanTestResult(id: Long, studentId: Long?, keyId: Long = 1, scannedAt: Long = id, source: ScanSource = ScanSource.Camera) =
+    ScanResult(id, studentId, studentId?.let { "Student $it" }, keyId, "Quiz $keyId", 10, 20, "A".repeat(20), scannedAt, source = source)

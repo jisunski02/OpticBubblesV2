@@ -138,12 +138,15 @@ fun SheetSettingsScreen(state: SheetSettingsState, onIntent: (SheetSettingsInten
 
             AppCard {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Default passing mark", style = MaterialTheme.typography.titleMedium)
+                    // The school sets one passing rate for every exam, so for someone who may not set marks it is shown, not chosen.
+                    val mayChangeMark = allowed(Capabilities.SET_PASSING_MARKS)
+                    Text(if (mayChangeMark) "Default passing mark" else "Passing mark: $appMark%", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "Used by every exam unless its answer key, or its subject, sets a different mark. Changing it also changes which saved scores count as passed.",
+                        if (mayChangeMark) "Used by every exam unless its answer key, or its subject, sets a different mark. Changing it also changes which saved scores count as passed."
+                        else "Set by your school. It is the same for every exam and comes from the school's server, so it cannot be changed here.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    if (loaded) PassingMarkPicker(appMark, { onIntent(SheetSettingsIntent.ChangeMark(it ?: appMark)) })
+                    if (loaded && mayChangeMark) PassingMarkPicker(appMark, { onIntent(SheetSettingsIntent.ChangeMark(it ?: appMark)) })
                 }
             }
 

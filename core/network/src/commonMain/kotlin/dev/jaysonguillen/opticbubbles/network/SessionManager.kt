@@ -9,6 +9,7 @@ import io.ktor.client.request.setBody
 import io.ktor.client.request.url
 import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
+import io.ktor.client.statement.readRawBytes
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
@@ -147,6 +148,9 @@ class SessionManager(
     // ---- Requests for the rest of the app --------------------------------------------------------------------------
 
     suspend fun <T> get(path: String, serializer: KSerializer<T>): T = decode(serializer, authorized(HttpMethod.Get, path, null))
+
+    /** The raw bytes of a signed-in GET, for pictures (the online assessment's question pictures), which are not JSON. */
+    suspend fun getBytes(path: String): ByteArray = authorized(HttpMethod.Get, path, null).readRawBytes()
 
     suspend fun <T> post(path: String, body: String?, serializer: KSerializer<T>): T = decode(serializer, authorized(HttpMethod.Post, path, body))
 

@@ -3,9 +3,25 @@ package dev.jaysonguillen.opticbubbles.network
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
-/** Who is signed in, as the server describes them. */
+/** Who is signed in, as the server describes them. A faculty member also has a [department], an admin the departments they head ([heads]). */
 @Serializable
-data class UserInfo(val id: String, val name: String, val email: String, val role: String)
+data class UserInfo(
+    val id: String, val name: String, val email: String, val role: String,
+    val department: DepartmentInfo? = null,
+    val heads: List<DepartmentRef> = emptyList(),
+)
+
+/** A department (college) as a faculty member sees theirs: its name and the admin who heads it. */
+@Serializable
+data class DepartmentInfo(val id: String, val name: String, val head: PersonRef? = null)
+
+/** A person named, such as a department's head. */
+@Serializable
+data class PersonRef(val id: String, val name: String)
+
+/** A department named, such as one an admin heads. */
+@Serializable
+data class DepartmentRef(val id: String, val name: String)
 
 @Serializable
 data class SchoolInfo(val id: String, val name: String)

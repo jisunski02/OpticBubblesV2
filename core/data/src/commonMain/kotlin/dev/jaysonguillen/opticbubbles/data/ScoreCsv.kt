@@ -4,7 +4,7 @@ import kotlin.math.roundToInt
 
 /** Scores as a spreadsheet file: one row per score, opens in Excel, Google Sheets and Numbers. */
 object ScoreCsv {
-    const val HEADER = "Student,Exam,Score,Total,Percent,Result,Date"
+    const val HEADER = "Student,Exam,Score,Total,Percent,Result,Date,Checked by"
 
     /**
      * Each row says Passed or Failed against its own exam's passing mark, or against [passingMark] if one is given. Rows are ordered by exam, then student name, then date. A sheet nobody has been named for shows as "(unassigned)".
@@ -24,7 +24,8 @@ object ScoreCsv {
                 append(r.total).append(',')
                 append(percent(r.score, r.total)).append(',')
                 append(if (Grading.passed(r.score, r.total, passingMark ?: r.passingMark)) "Passed" else "Failed").append(',')
-                append(Dates.iso(r.scannedAt, offsetFor(r.scannedAt))).append("\r\n")
+                append(Dates.iso(r.scannedAt, offsetFor(r.scannedAt))).append(',')
+                append(r.source.label).append("\r\n")
             }
         }
     }

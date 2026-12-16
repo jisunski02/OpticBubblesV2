@@ -12,46 +12,17 @@ import dev.jaysonguillen.opticbubbles.network.SessionManager
 import dev.jaysonguillen.opticbubbles.network.SessionState
 import dev.jaysonguillen.opticbubbles.network.defaultHttpEngine
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.window.ComposeUIViewController
 import dev.jaysonguillen.opticbubbles.data.IosLocalDatabase
-import dev.jaysonguillen.opticbubbles.data.RestoreResult
 import dev.jaysonguillen.opticbubbles.di.AppKoin
 import dev.jaysonguillen.opticbubbles.di.platformModule
 import dev.jaysonguillen.opticbubbles.scan.IosScannerScreen
 import kotlinx.cinterop.ExperimentalForeignApi
-import platform.Foundation.NSFileManager
-import platform.Foundation.NSTemporaryDirectory
 
 fun MainViewController() = ComposeUIViewController {
     val database = remember { IosLocalDatabase() }
-    // Bumped after a restore so every screen is rebuilt on the new data, and a note says what happened.
-    var generation by remember { mutableStateOf(0) }
-    var notice by remember { mutableStateOf<String?>(null) }
-
-    val transfer = remember {
-        fun swapIn(path: String) {
-            val result = database.restoreFrom(path, iosSafetyCopyPath())
-            notice = when (result) {
-                is RestoreResult.Restored -> "Restored ${result.subjects} subject${plural(result.subjects)}, ${result.students} student${plural(result.students)} and ${result.scores} score${plural(result.scores)}"
-                is RestoreResult.Rejected -> result.reason
-            }
-            generation++
-        }
-        IosDataTransfer(
-            database,
-            onRestoreFile = ::swapIn,
-            // The kept copy is copied aside first, because a restore overwrites that file.
-            onUndoRestore = { kept ->
-                val staged = NSTemporaryDirectory() + "undo-restore.db"
-                val files = NSFileManager.defaultManager
-                files.removeItemAtPath(staged, null)
-                if (files.copyItemAtPath(kept, staged, null)) swapIn(staged) else { notice = "There is nothing to undo."; generation++ }
-            },
-        )
-    }
+    val transfer = remember { IosDataTransfer() }
 
     val session = remember {
         SessionManager(defaultHttpEngine(), SecureSessionStore(KeychainSecretStorage()), DeviceInfo("ios", platform.UIKit.UIDevice.currentDevice.model, "1.0"))
@@ -64,7 +35,7 @@ fun MainViewController() = ComposeUIViewController {
     val sessionState by session.state.collectAsState()
     val accountKey = (sessionState as? SessionState.SignedIn)?.account?.databaseKey()
     val activeAccount = remember(accountKey) { database.useAccount(accountKey); accountKey }
-    key(generation, activeAccount) {
+    key(activeAccount) {
         AppKoin(
             platformModule(
                 repository = { database.repository },
@@ -76,9 +47,7 @@ fun MainViewController() = ComposeUIViewController {
                 session = session,
             ),
         ) {
-            App(startMessage = notice, active = appVisible)
+            App(active = appVisible)
         }
     }
 }
-
-private fun plural(n: Int) = if (n == 1) "" else "s"

@@ -19,7 +19,9 @@ CREATE TABLE classGroup (
     id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
     subjectId INTEGER NOT NULL REFERENCES subject(id) ON DELETE CASCADE,
     name TEXT NOT NULL,
-    createdAt INTEGER NOT NULL
+    createdAt INTEGER NOT NULL,
+    -- The passing rate (percent) of the school year this class was downloaded for, kept with the class so a later year's rate does not change its scores; null on a class made here.
+    passingMark INTEGER
 );
 
 -- classId is added last so a migrated database has its columns in the same order as a new one.
@@ -69,7 +71,9 @@ CREATE TABLE scanResult (
     image BLOB,
     nameImage BLOB,
     scanNo INTEGER,
-    classId INTEGER REFERENCES classGroup(id) ON DELETE CASCADE
+    classId INTEGER REFERENCES classGroup(id) ON DELETE CASCADE,
+    -- How the score was checked: 'camera', 'upload' or 'online'. Rows from before this column read as 'camera'.
+    source TEXT NOT NULL DEFAULT 'camera'
 );
 
 -- A reusable starting point for a board exam: the rule to pass and its parts with their weights. Editable, and you can add your own.
@@ -213,6 +217,12 @@ INSERT INTO classGroup(subjectId, name, createdAt) VALUES (?, ?, ?);
 renameClass:
 UPDATE classGroup SET name = ? WHERE id = ?;
 
+selectClassPassingMark:
+SELECT passingMark FROM classGroup WHERE id = ?;
+
+updateClassPassingMark:
+UPDATE classGroup SET passingMark = ? WHERE id = ?;
+
 deleteClass:
 DELETE FROM classGroup WHERE id = ?;
 
@@ -279,11 +289,13 @@ selectResultsForClass:
 SELECT r.id, r.studentId, s.name AS studentName, r.keyId, k.name AS keyName,
        r.score, r.total, r.answers, r.scannedAt, r.image IS NOT NULL AS hasImage,
        r.nameImage IS NOT NULL AS hasNameImage, r.scanNo,
-       COALESCE(k.passingMark, sub.passingMark, (SELECT CAST(value AS INTEGER) FROM setting WHERE key = 'passingMark'), 75) AS passingMark
+       COALESCE(c.passingMark, k.passingMark, sub.passingMark, (SELECT CAST(value AS INTEGER) FROM setting WHERE key = 'passingMark'), 75) AS passingMark,
+       r.source
 FROM scanResult r
 LEFT JOIN student s ON s.id = r.studentId
 JOIN answerKey k ON k.id = r.keyId
 JOIN subject sub ON sub.id = r.subjectId
+LEFT JOIN classGroup c ON c.id = r.classId
 WHERE r.classId = ?
 ORDER BY r.scannedAt DESC, r.id DESC;
 
@@ -291,11 +303,13 @@ selectResultsForSubject:
 SELECT r.id, r.studentId, s.name AS studentName, r.keyId, k.name AS keyName,
        r.score, r.total, r.answers, r.scannedAt, r.image IS NOT NULL AS hasImage,
        r.nameImage IS NOT NULL AS hasNameImage, r.scanNo,
-       COALESCE(k.passingMark, sub.passingMark, (SELECT CAST(value AS INTEGER) FROM setting WHERE key = 'passingMark'), 75) AS passingMark
+       COALESCE(c.passingMark, k.passingMark, sub.passingMark, (SELECT CAST(value AS INTEGER) FROM setting WHERE key = 'passingMark'), 75) AS passingMark,
+       r.source
 FROM scanResult r
 LEFT JOIN student s ON s.id = r.studentId
 JOIN answerKey k ON k.id = r.keyId
 JOIN subject sub ON sub.id = r.subjectId
+LEFT JOIN classGroup c ON c.id = r.classId
 WHERE r.subjectId = ?
 ORDER BY r.scannedAt DESC, r.id DESC;
 
@@ -306,7 +320,7 @@ selectNameImage:
 SELECT nameImage FROM scanResult WHERE id = ?;
 
 insertResult:
-INSERT INTO scanResult(studentId, subjectId, keyId, score, total, answers, scannedAt, image, nameImage, scanNo, classId) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO scanResult(studentId, subjectId, keyId, score, total, answers, scannedAt, image, nameImage, scanNo, classId, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 assignResult:
 UPDATE scanResult SET studentId = ? WHERE id = ?;
@@ -362,6 +376,9 @@ INSERT INTO remoteStudent(remoteId, classId, studentId) VALUES (?, ?, ?);
 selectKnownScanIds:
 SELECT remoteId FROM remoteScan UNION SELECT serverId FROM scanUpload WHERE serverId IS NOT NULL;
 
+updateRemoteScanSource:
+UPDATE scanResult SET source = ? WHERE id = (SELECT resultId FROM remoteScan WHERE remoteId = ?);
+
 insertRemoteScan:
 INSERT OR IGNORE INTO remoteScan(remoteId, resultId) VALUES (?, ?);
 
@@ -378,7 +395,7 @@ SELECT ?, ? WHERE EXISTS (SELECT 1 FROM remoteKey WHERE keyId = ?) AND EXISTS (S
 -- Scans that still need something sent: not on the server yet, or named since it was sent. Ones the server refused wait until asked again.
 selectPendingUploads:
 SELECT u.resultId, u.clientUuid, u.serverId, u.sentStudent, rk.remoteId AS keyRemote, rc.remoteId AS classRemote, rs.remoteId AS studentRemote,
-       r.answers, r.scannedAt, r.scanNo
+       r.answers, r.scannedAt, r.scanNo, r.source
 FROM scanUpload u
 JOIN scanResult r ON r.id = u.resultId
 JOIN remoteKey rk ON rk.keyId = r.keyId

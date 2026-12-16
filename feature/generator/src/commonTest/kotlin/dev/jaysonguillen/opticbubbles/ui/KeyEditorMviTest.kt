@@ -31,6 +31,8 @@ class KeyEditorMviTest {
             calls += "update $keyId $name $answers"
         }
         override suspend fun setKeyWeight(keyId: Long, weight: Int) { calls += "weight $keyId $weight" }
+        var otherNames: List<String> = emptyList()
+        override suspend fun otherKeyNames(subjectId: Long, exceptKeyId: Long?): List<String> = otherNames
     }
 
     private fun storeFor(fake: FakeKeyEditorRepository, keyId: Long?, scope: kotlinx.coroutines.CoroutineScope) = KeyEditorStore(
@@ -122,6 +124,24 @@ class KeyEditorMviTest {
         assertTrue(call.contains("Long quiz"), call)
         assertTrue(call.contains("20/4 B" + "_".repeat(19) + "  1 null"), call)
         assertEquals(listOf<KeyEditorEffect>(KeyEditorEffect.Saved(99, created = true)), effects)
+    }
+
+    @Test
+    fun aSubjectCannotHaveTwoKeysWithTheSameNameAndNothingIsSaved() = runTest(UnconfinedTestDispatcher()) {
+        val fake = FakeKeyEditorRepository()
+        fake.otherNames = listOf("Quiz 1", "Long Test")
+        val store = storeFor(fake, keyId = null, scope = backgroundScope)
+        store.onIntent(KeyEditorIntent.Start)
+        store.onIntent(KeyEditorIntent.ChangeName("  quiz 1 "))
+        store.onIntent(KeyEditorIntent.ChangeAnswers(listOf("B")))
+        store.onIntent(KeyEditorIntent.Save(board = false, schoolSend = null))
+        assertEquals(emptyList(), fake.calls, "the duplicate was not saved")
+        assertTrue(store.state.value.sendError?.contains("already has an answer key called \"quiz 1\"") == true, store.state.value.sendError.toString())
+        store.onIntent(KeyEditorIntent.ChangeName("Quiz 2"))
+        store.onIntent(KeyEditorIntent.Save(board = false, schoolSend = null))
+        assertTrue(fake.calls.single().startsWith("add 5 Quiz 2"))
+        assertTrue(keyNameTaken(listOf("Quiz 1"), "QUIZ 1"))
+        assertTrue(!keyNameTaken(listOf("Quiz 1"), "Quiz 2"))
     }
 
     @Test

@@ -24,16 +24,8 @@ import platform.UniformTypeIdentifiers.UTTypePlainText
 import platform.UniformTypeIdentifiers.UTTypeText
 import platform.darwin.NSObject
 
-/**
- * Shares spreadsheets, pictures and backups through the system share sheet, and picks files to bring in. Choosing a backup
- * to restore is handed to [onRestoreFile], because the screens have to be rebuilt on the new data afterwards.
- */
-class IosDataTransfer(
-    private val database: IosLocalDatabase,
-    private val onRestoreFile: (path: String) -> Unit,
-    private val onUndoRestore: (safetyCopyPath: String) -> Unit,
-) : DataTransfer {
-    private val defaults = NSUserDefaults.standardUserDefaults
+/** Shares spreadsheets and pictures through the system share sheet, and picks a text file to bring in. */
+class IosDataTransfer : DataTransfer {
     private val files = NSFileManager.defaultManager
 
     // The picker only holds its delegate weakly, so it is kept here while the picker is open.
@@ -49,33 +41,11 @@ class IosDataTransfer(
         presentShareSheet(listOf(url))
     }
 
-    override fun backup() {
-        val now = (NSDate().timeIntervalSince1970 * 1000).toLong()
-        val path = freshFolder() + "/OpticBubbles-backup-${Dates.iso(now).substringBefore(' ')}.db"
-        database.backupTo(path)
-        defaults.setDouble(now.toDouble(), forKey = LAST_BACKUP)
-        presentShareSheet(listOf(NSURL.fileURLWithPath(path)))
-    }
-
-    override fun restore() = pick(listOf(UTTypeData)) { url -> onRestoreFile(url.path ?: return@pick) }
-
     override fun pickText(onText: (String) -> Unit) =
         pick(listOf(UTTypePlainText, UTTypeCommaSeparatedText, UTTypeText)) { url ->
             val text = readFile(url)?.decodeToString()?.removePrefix("\uFEFF")
             if (text != null) onText(text)
         }
-
-    override fun canUndoRestore(): Boolean = files.fileExistsAtPath(safetyCopyPath)
-
-    override fun undoRestore() = onUndoRestore(safetyCopyPath)
-
-    override fun lastBackupAt(): Long? = defaults.doubleForKey(LAST_BACKUP).takeIf { it > 0 }?.toLong()
-
-    override fun backupOverdue(): Boolean =
-        lastBackupAt()?.let { (NSDate().timeIntervalSince1970 * 1000).toLong() - it > OVERDUE_MS } ?: true
-
-    /** What the app held just before the last restore. */
-    val safetyCopyPath: String get() = iosSafetyCopyPath()
 
     private fun pick(types: List<platform.UniformTypeIdentifiers.UTType>, onPicked: (NSURL) -> Unit) {
         val top = topViewController() ?: return
@@ -101,13 +71,4 @@ class IosDataTransfer(
             (didPickDocumentsAtURLs.firstOrNull() as? NSURL)?.let(onPick)
         }
     }
-
-    private companion object {
-        const val LAST_BACKUP = "lastBackupAt"
-        const val OVERDUE_MS = 14L * 24 * 60 * 60 * 1000
-    }
 }
-
-/** Where the data from just before the last restore is kept. */
-fun iosSafetyCopyPath(): String =
-    (NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, true).first() as String) + "/before-restore.db"
