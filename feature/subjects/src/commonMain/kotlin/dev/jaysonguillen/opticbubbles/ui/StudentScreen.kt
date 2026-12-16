@@ -71,7 +71,6 @@ fun StudentScreen(state: StudentDetailState, name: String, onOpenResult: (ScanRe
         topBar = {
             OpticTopBar(
                 name,
-                subtitle = if (progress.points.isEmpty()) "No scores yet" else "${progress.points.size} score${if (progress.points.size == 1) "" else "s"}",
                 onBack = onBack,
             )
         },
@@ -99,7 +98,9 @@ private fun Summary(p: StudentProgress, markNote: String) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 StatTile("${p.points.size}", "Scores", MaterialTheme.colorScheme.primary, Modifier.weight(1f))
-                StatTile("${p.averagePercent}%", "Average", scoreColor(p.averagePercent / 100f, p.points.lastOrNull()?.result?.passingMark ?: LocalPassingMark.current), Modifier.weight(1f))
+                p.points.lastOrNull()?.let { latest ->
+                    StatTile("${latest.result.score} of ${latest.result.total}", "Latest", scoreColor(latest.percent / 100f, latest.result.passingMark), Modifier.weight(1f))
+                }
                 StatTile("${p.passedCount} of ${p.points.size}", "Passed", scoreColor(p.passedCount.toFloat() / p.points.size, p.points.lastOrNull()?.result?.passingMark ?: LocalPassingMark.current), Modifier.weight(1f))
             }
             val (icon, text, tint) = when (p.trend) {
@@ -192,13 +193,10 @@ private fun ScoreRow(p: ProgressPoint, onOpen: () -> Unit, modifier: Modifier = 
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
                     Text(formatDate(r.scannedAt), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
                     PassPill(r.score, r.total, r.passingMark)
-                    p.versusClass?.let { diff ->
-                        val text = when { diff > 0 -> "+$diff vs class"; diff < 0 -> "$diff vs class"; else -> "Same as class" }
-                        if (diff >= 0) GoodPill(text) else WarnPill(text)
-                    }
+                    ScanSourceChip(r.source)
+                    if (p.rank != null && p.scoredCount != null) InfoPill("Rank ${p.rank} of ${p.scoredCount}")
                     if (r.hasImage) Pill("Marked sheet", MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer, Icons.Outlined.Image)
                 }
-                p.classAverage?.let { Text("Class average $it%", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
         }
     }

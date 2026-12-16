@@ -21,6 +21,13 @@ object Capabilities {
     const val EXAM_PAGE_OPTIONS = "exam_page_options"
     const val REVIEW_RECHECKS = "review_rechecks"
 
+    /** Board exams (kept on the device): one switch for all faculty. When it is off the feature is hidden from every teacher. */
+    const val BOARD_EXAMS = "board_exams"
+
+    /** Scanning sheets and sending their scores: a switch for all faculty and one for each teacher. Off means the scan buttons are disabled and the school refuses uploads. */
+    const val SCAN_SHEETS = "scan_sheets"
+    const val ONLINE_ASSESSMENT = "online_assessment"
+
     /** The student role's switch: whether students may ask for a released score to be checked again (off until the superadmin turns it on). */
     const val RECHECK_REQUESTS = "recheck_requests"
 
@@ -59,6 +66,9 @@ fun capabilityLabel(id: String): String = when (id) {
     Capabilities.RELEASE_OVERRIDE -> "Release over a warning"
     Capabilities.EXAM_PAGE_OPTIONS -> "Choose what students see with an exam"
     Capabilities.REVIEW_RECHECKS -> "Answer students' recheck requests"
+    Capabilities.BOARD_EXAMS -> "Use board exams"
+    Capabilities.SCAN_SHEETS -> "Scan answer sheets"
+    Capabilities.ONLINE_ASSESSMENT -> "Run online assessments"
     Capabilities.RECHECK_REQUESTS -> "Students may ask for a recheck"
     else -> id.replace('_', ' ').replaceFirstChar { it.uppercase() }
 }

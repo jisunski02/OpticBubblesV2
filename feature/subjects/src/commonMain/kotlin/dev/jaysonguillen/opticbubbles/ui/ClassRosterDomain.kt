@@ -24,6 +24,8 @@ data class ClassRosterContent(
     val sort: StudentSort = StudentSort.LAST_NAME,
     val classOptions: List<ClassOption> = emptyList(),
     val subjectPassingMark: Int? = null,
+    /** The one passing rate of the class's school year, when the class came from the school; null for a class made on this device. */
+    val classPassingMark: Int? = null,
 )
 
 /** One exam that has scores in the class, with how many. */
@@ -46,6 +48,13 @@ fun classRosterSearch(students: List<Student>, query: String): List<Student> {
     val wanted = PersonName.identity(query)
     return if (wanted.isEmpty()) students else students.filter { wanted in PersonName.identity(it.name) || wanted in it.examineeNo.lowercase() }
 }
+
+/**
+ * The one passing rate shown for a class. A class from the school has the rate of its school year (the same for every exam, whatever its type); otherwise it is the mark of
+ * the exam being looked at, or the mark every exam shares. Null only when a class made on this device has exams with different marks of their own.
+ */
+fun classRosterShownPassingMark(classMark: Int?, viewKeyMark: Int?, examMarks: List<Int>, appMark: Int): Int? =
+    classMark ?: viewKeyMark ?: examMarks.distinct().singleOrNull() ?: if (examMarks.isEmpty()) appMark else null
 
 /** Scanning needs something to grade against and someone to grade. */
 fun classRosterCanScan(hasKeys: Boolean, hasStudents: Boolean): Boolean = hasKeys && hasStudents
@@ -89,6 +98,7 @@ interface ClassRosterRepository {
     fun studentSort(): Flow<StudentSort>
     fun classOptions(): Flow<List<ClassOption>>
     fun subjectPassingMark(subjectId: Long): Flow<Int?>
+    fun classPassingMark(classId: Long): Flow<Int?>
     suspend fun setStudentSort(sort: StudentSort)
     suspend fun addStudent(classId: Long, name: String, examineeNo: String)
     suspend fun renameStudent(studentId: Long, name: String)
@@ -113,8 +123,12 @@ class ObserveClassRoster(private val repository: ClassRosterRepository) {
             repository.studentSort().onStart { emit(StudentSort.LAST_NAME) },
             repository.classOptions().onStart { emit(emptyList()) },
             repository.subjectPassingMark(subjectId).onStart { emit(null) },
-        ) { sort, options, mark -> Triple(sort, options, mark) }
-        return combine(people, settings) { (students, keys, results), (sort, options, mark) -> ClassRosterContent(students, keys, results, sort, options, mark) }
+            repository.classPassingMark(classId).onStart { emit(null) },
+        ) { sort, options, mark, classMark -> listOf(sort, options, mark, classMark) }
+        @Suppress("UNCHECKED_CAST")
+        return combine(people, settings) { (students, keys, results), setting ->
+            ClassRosterContent(students, keys, results, setting[0] as StudentSort, setting[1] as List<ClassOption>, setting[2] as Int?, setting[3] as Int?)
+        }
     }
 }
 
@@ -169,6 +183,7 @@ class ClassRosterLocalRepository(private val repository: Repository) : ClassRost
     override fun studentSort() = repository.studentSort()
     override fun classOptions() = repository.classOptions()
     override fun subjectPassingMark(subjectId: Long) = repository.subjectPassingMark(subjectId)
+    override fun classPassingMark(classId: Long) = repository.classPassingMark(classId)
     override suspend fun setStudentSort(sort: StudentSort) { repository.setStudentSort(sort) }
     override suspend fun addStudent(classId: Long, name: String, examineeNo: String) { repository.addStudent(classId, name, examineeNo) }
     override suspend fun renameStudent(studentId: Long, name: String) { repository.renameStudent(studentId, name) }

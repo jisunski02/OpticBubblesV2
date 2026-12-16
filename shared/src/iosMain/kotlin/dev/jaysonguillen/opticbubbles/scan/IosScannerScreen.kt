@@ -55,6 +55,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.UIKitInteropProperties
 import androidx.compose.ui.viewinterop.UIKitView
+import dev.jaysonguillen.opticbubbles.data.ScanSource
 import dev.jaysonguillen.opticbubbles.data.Scoring
 import dev.jaysonguillen.opticbubbles.sheet.SheetLayout
 import dev.jaysonguillen.opticbubbles.toByteArray
@@ -153,11 +154,12 @@ private fun ScannerContent(request: ScannerRequest, cameraAllowed: Boolean, perm
         }
     }
 
-    fun toCapture(c: Capture): ScanCapture = ScanCapture(
+    fun toCapture(c: Capture, source: ScanSource = ScanSource.Camera): ScanCapture = ScanCapture(
         c.answers,
         listOfNotNull(ScanImages.pageJpeg(ScanImages.page(c.flattened, layout), layout) { GrayPictures.jpeg(it, 0.85) }),
         ScanImages.nameLine(c.flattened)?.let { GrayPictures.jpeg(it, 0.8) },
         c.doubtful,
+        source,
     )
 
     val session = remember(layout) {
@@ -206,7 +208,7 @@ private fun ScannerContent(request: ScannerRequest, cameraAllowed: Boolean, perm
             val result = SheetReader.read(gray, layout, layout.pages[0])
             onMain {
                 when (result) {
-                    is SheetReading.Success -> { message = null; taken(toCapture(Capture(result.answers, result.flattened, result.fills.indices.filter { AnswerReader.isDoubtful(result.fills[it]) }))) }
+                    is SheetReading.Success -> { message = null; taken(toCapture(Capture(result.answers, result.flattened, result.fills.indices.filter { AnswerReader.isDoubtful(result.fills[it]) }), ScanSource.Upload)) }
                     is SheetReading.WrongSheet -> message = "That doesn't look like a ${key.spec.summary} sheet. Check you chose the right key."
                     is SheetReading.NotFound -> message = "Couldn't find the four corner squares in that photo. Keep the whole sheet in view."
                 }

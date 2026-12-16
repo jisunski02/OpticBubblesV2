@@ -1,6 +1,7 @@
 package dev.jaysonguillen.opticbubbles.ui
 
 import dev.jaysonguillen.opticbubbles.data.ScanResult
+import dev.jaysonguillen.opticbubbles.data.ScanSource
 import dev.jaysonguillen.opticbubbles.data.Student
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -11,6 +12,7 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class SheetAssignMviTest {
@@ -82,6 +84,48 @@ class SheetAssignMviTest {
         store.onIntent(SheetAssignIntent.Delete(10))
         assertEquals(listOf("assign 10 3", "add Mia", "assign 10 99", "assign 10 2", "delete 10"), fake.calls)
     }
+
+    @Test
+    fun aStudentWhoAlreadyHasAScoreForTheExamCannotBeGivenAnotherSheet() = runTest(UnconfinedTestDispatcher()) {
+        val fake = FakeAssign()
+        val store = store(fake, backgroundScope)
+        store.onIntent(SheetAssignIntent.Start)
+        val sheet = store.state.value.unassigned.single()
+        store.onIntent(SheetAssignIntent.Choose(sheet))
+        store.onIntent(SheetAssignIntent.PickStudent(scanTestStudent(1)))
+        assertEquals("Student 1 already has a score for this exam (Camera, ${dayOf(6)}). A student can only take an exam once.", store.state.value.problem)
+        assertEquals(sheet, store.state.value.choosing, "the picker stays open")
+        store.onIntent(SheetAssignIntent.Assign(10, scanTestStudent(1)))
+        assertTrue(fake.calls.isEmpty(), "nothing was assigned")
+    }
+
+    @Test
+    fun theRuleAndItsWordsNameHowAndWhenTheScoreWasMade() {
+        val online = scanTestResult(1, 4, scannedAt = 1_796_774_400_000L, source = ScanSource.Online)
+        assertTrue(scanStudentAlreadyHasScore(online))
+        assertTrue(!scanStudentAlreadyHasScore(null))
+        assertEquals("Taken · Online · Dec 9", scanTakenBadge(online, fromFiles = false, offsetMillis = 0))
+        assertEquals("Ana Cruz already has a score for this exam (Online, Dec 9). A student can only take an exam once.", scanTakenLine("Ana Cruz", online, fromFiles = false, offsetMillis = 0))
+        val camera = scanTestResult(2, 4, scannedAt = 1_796_774_400_000L)
+        assertEquals("Taken · Camera · Dec 9", scanTakenBadge(camera, fromFiles = false, offsetMillis = 0))
+        assertEquals("Taken · Scan · Dec 9", scanTakenBadge(camera, fromFiles = true, offsetMillis = 0), "a computer has no camera")
+        assertEquals("Taken · Upload · Dec 9", scanTakenBadge(scanTestResult(3, 4, scannedAt = 1_796_774_400_000L, source = ScanSource.Upload), fromFiles = false, offsetMillis = 0))
+    }
+
+    @Test
+    fun theNamingDialogStoreRefusesATakenStudentButAcceptsANewOneAndOthers() = runTest(UnconfinedTestDispatcher()) {
+        val fake = FakeAssign()
+        val store = NameSheetStore(1, ObserveSheetAssignStudents(fake), ObserveSheetAssignResults(fake), AddSheetStudent(fake), backgroundScope, keyId = 1)
+        store.onIntent(NameSheetIntent.Start)
+        store.onIntent(NameSheetIntent.Pick(scanTestStudent(1)))
+        assertTrue(store.state.value.problem!!.startsWith("Student 1 already has a score for this exam"))
+        store.onIntent(NameSheetIntent.Pick(scanTestStudent(2)))
+        assertEquals(NameSheetEffect.Chosen(2, "Student 2"), store.effects.first(), "the refused pick sent nothing")
+        store.onIntent(NameSheetIntent.AddNew("Mia"))
+        assertEquals(NameSheetEffect.Chosen(99, "Mia"), store.effects.first())
+    }
+
+    private fun dayOf(scannedAt: Long) = dev.jaysonguillen.opticbubbles.data.Dates.shortDay(scannedAt)
 
     @Test
     fun aNamePhotoIsLoadedOnceAndKept() = runTest(UnconfinedTestDispatcher()) {

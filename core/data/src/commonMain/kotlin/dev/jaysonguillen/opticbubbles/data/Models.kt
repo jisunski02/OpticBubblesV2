@@ -126,6 +126,8 @@ data class ScanResult(
     val scanNo: Int? = null,
     /** The passing mark in percent that applies to this score's exam. */
     val passingMark: Int = DEFAULT_PASSING_MARK,
+    /** How this score was checked. */
+    val source: ScanSource = ScanSource.Camera,
 ) {
     val passed: Boolean get() = Grading.passed(score, total, passingMark)
 

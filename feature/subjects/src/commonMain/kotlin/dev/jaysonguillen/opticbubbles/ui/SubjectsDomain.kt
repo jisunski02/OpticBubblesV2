@@ -10,7 +10,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 
-// The subjects list: the teacher's subjects with their counts, and adding, renaming and deleting one.
+// The faculty home: the teacher's counts (classes, students, scans). The school owns the subjects, classes and students, so the app
+// does not add, rename or delete any.
 
 /** What a local write answers with: the value, or a line to show. A local database seldom refuses, but a refusal is shown instead of crashing the screen. */
 internal suspend fun <Value> subjectsOutcomeOf(block: suspend () -> Value): SchoolOutcome<Value> = try {
@@ -27,16 +28,9 @@ data class SubjectsOverview(val subjects: List<SubjectSummary>, val boardExamCou
 fun subjectsOverviewOf(all: List<SubjectSummary>, studentCount: Int): SubjectsOverview =
     SubjectsOverview(all.filter { it.kind == KIND_CLASS }, all.count { it.kind == KIND_BOARD }, studentCount)
 
-/** The "Back up your records" card shows only when a backup is overdue, the teacher has not said Later, and there is something worth backing up. */
-fun subjectsBackupReminderShown(backupOverdue: Boolean, dismissed: Boolean, subjects: List<SubjectSummary>?): Boolean =
-    backupOverdue && !dismissed && subjects != null && subjects.any { it.scans > 0 || it.students > 0 }
-
 interface SubjectsRepository {
     fun subjectSummaries(): Flow<List<SubjectSummary>>
     fun distinctStudentCount(): Flow<Int>
-    suspend fun addSubject(name: String)
-    suspend fun renameSubject(id: Long, name: String, section: String)
-    suspend fun deleteSubject(id: Long)
 }
 
 class ObserveSubjectsOverview(private val repository: SubjectsRepository) {
@@ -45,23 +39,8 @@ class ObserveSubjectsOverview(private val repository: SubjectsRepository) {
         combine(repository.subjectSummaries(), repository.distinctStudentCount().onStart { emit(0) }) { all, studentCount -> subjectsOverviewOf(all, studentCount) }
 }
 
-class AddSubject(private val repository: SubjectsRepository) {
-    suspend operator fun invoke(name: String): SchoolOutcome<Unit> = subjectsOutcomeOf { repository.addSubject(name) }
-}
-
-class RenameSubject(private val repository: SubjectsRepository) {
-    suspend operator fun invoke(subject: SubjectSummary, name: String): SchoolOutcome<Unit> = subjectsOutcomeOf { repository.renameSubject(subject.id, name, subject.section) }
-}
-
-class DeleteSubject(private val repository: SubjectsRepository) {
-    suspend operator fun invoke(subjectId: Long): SchoolOutcome<Unit> = subjectsOutcomeOf { repository.deleteSubject(subjectId) }
-}
-
 /** The subjects repository over the device's database. */
 class SubjectsLocalRepository(private val repository: Repository) : SubjectsRepository {
     override fun subjectSummaries(): Flow<List<SubjectSummary>> = repository.subjectSummaries()
     override fun distinctStudentCount(): Flow<Int> = repository.distinctStudentCount()
-    override suspend fun addSubject(name: String) { repository.addSubject(name) }
-    override suspend fun renameSubject(id: Long, name: String, section: String) { repository.updateSubject(id, name, section) }
-    override suspend fun deleteSubject(id: Long) { repository.deleteSubject(id) }
 }

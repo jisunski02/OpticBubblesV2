@@ -1,6 +1,7 @@
 package dev.jaysonguillen.opticbubbles.ui
 
 import dev.jaysonguillen.opticbubbles.data.Repository
+import dev.jaysonguillen.opticbubbles.data.ScanSource
 import dev.jaysonguillen.opticbubbles.network.ApiException
 import dev.jaysonguillen.opticbubbles.network.SessionManager
 import kotlinx.coroutines.CancellationException
@@ -18,6 +19,8 @@ private data class UploadBody(
     @SerialName("client_uuid") val clientUuid: String, @SerialName("key_id") val keyId: String, @SerialName("class_id") val classId: String,
     @SerialName("student_id") val studentId: String? = null, val answers: String, @SerialName("scan_no") val scanNo: Int? = null,
     @SerialName("scanned_at") val scannedAt: String, val platform: String, val images: UploadImages? = null,
+    /** "camera" or "upload": how the sheet was taken. The server alone decides what an online assessment is. */
+    val source: String = ScanSource.Camera.code,
 )
 
 @Serializable private data class AssignBody(@SerialName("student_id") val studentId: String)
@@ -47,6 +50,7 @@ class ScanUploader(private val session: SessionManager, private val repository: 
                     val body = UploadBody(
                         pending.clientUuid, pending.keyRemoteId, pending.classRemoteId, pending.studentRemoteId, pending.answers, pending.scanNo,
                         Instant.fromEpochMilliseconds(pending.scannedAt).toString(), session.device.platform, pictures(pending.resultId),
+                        if (pending.source == ScanSource.Upload) ScanSource.Upload.code else ScanSource.Camera.code,
                     )
                     val stored = session.post("/v1/scans", json.encodeToString(UploadBody.serializer(), body), UploadedScan.serializer())
                     repository.markUploaded(pending.resultId, stored.id, pending.studentRemoteId)

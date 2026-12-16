@@ -112,7 +112,6 @@ fun ClassHost(
     tab: Int,
     onTab: (Int) -> Unit,
     onBack: () -> Unit,
-    onScan: () -> Unit,
     onOpenResult: (ScanResult) -> Unit,
     onAssign: (keyId: Long?) -> Unit,
     onAnalysis: (keyId: Long) -> Unit,
@@ -133,7 +132,7 @@ fun ClassHost(
     }
     val state by store.state.collectAsState()
     LaunchedEffect(store) { store.onIntent(ClassRosterIntent.Start) }
-    ClassScreen(state, store::onIntent, subjectName, className, tab, onTab, onBack, onScan, onOpenResult, onAssign, onAnalysis, onOpenStudent, transfer, message, onMessageShown, board)
+    ClassScreen(state, store::onIntent, subjectName, className, tab, onTab, onBack, onOpenResult, onAssign, onAnalysis, onOpenStudent, transfer, message, onMessageShown, board)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -146,7 +145,6 @@ fun ClassScreen(
     tab: Int,
     onTab: (Int) -> Unit,
     onBack: () -> Unit,
-    onScan: () -> Unit,
     onOpenResult: (ScanResult) -> Unit,
     onAssign: (keyId: Long?) -> Unit,
     onAnalysis: (keyId: Long) -> Unit,
@@ -165,8 +163,12 @@ fun ClassScreen(
     // The box holds the typed text itself so the cursor never lags behind a round trip through the store; the store keeps the filter so it survives going to another screen.
     var query by remember(state.classId) { mutableStateOf(state.query) }
     val shownStudents = state.shownStudents
-    val canScan = state.canScan
-    val scanBlockedReason = state.scanBlockedReason
+    // Scanning can be switched off by an admin or the superadmin, for all faculty or for this teacher: the buttons stay, greyed out, and say why.
+    val scanSwitchedOff = !allowed(Capabilities.SCAN_SHEETS)
+    // The passing rate of a class from the school is the school's (one for every exam): there is nothing for a teacher to change.
+    val mayChangeMark = allowed(Capabilities.SET_PASSING_MARKS)
+    val canScan = state.canScan && !scanSwitchedOff
+    val scanBlockedReason = if (scanSwitchedOff) "Scanning is turned off for your account by your school." else state.scanBlockedReason
     val activeExam = state.activeExam
     val shownResults = state.shownResults
     val exams = state.exams
@@ -210,19 +212,6 @@ fun ClassScreen(
                 className,
                 subtitle = "$subjectName · ${students.size} ${if (board) "examinee" else "student"}${if (students.size == 1) "" else "s"}",
                 onBack = onBack,
-                actions = {
-                    if (transfer.available && tab == 1 && exams.isNotEmpty()) {
-                        IconButton(onClick = {
-                            // The exam being looked at, or the only one there is; otherwise ask which.
-                            when {
-                                activeExam != null -> shareExam(activeExam)
-                                exams.size == 1 -> shareExam(exams.single().keyId)
-                                else -> onIntent(ClassRosterIntent.AskPickExam)
-                            }
-                        }) { Icon(Icons.Rounded.Share, contentDescription = "Share an exam's scores as a spreadsheet") }
-                    }
-                    IconButton(onClick = onScan, enabled = canScan) { Icon(scanIcon(), contentDescription = "Scan sheets", tint = Color.White.copy(alpha = if (canScan) 1f else 0.4f)) }
-                },
                 below = { PillTabs(if (board) listOf("Examinees", "Ratings") else CLASS_TABS.map { it.label }, CLASS_TABS.map { it.icon }, tab, onTab) },
             )
         },
@@ -230,10 +219,10 @@ fun ClassScreen(
         floatingActionButton = {
             when (tab) {
                 // Board examinees are the teacher's own list; a school can only limit adding to a class roster.
-                0 -> if (board || (allowed(Capabilities.MANAGE_STUDENTS) && mayEditRoster)) PrimaryFab(if (board) "Add examinee" else "Add student", Icons.Rounded.PersonAdd, fabExpanded) { onIntent(ClassRosterIntent.AskAddStudent) }
-                else -> PrimaryFab("Scan sheets", scanIcon(), fabExpanded, enabled = canScan) {
-                    if (canScan) onScan() else scope.launch { snackbar.currentSnackbarData?.dismiss(); snackbar.showSnackbar(scanBlockedReason) }
-                }
+                // The school owns a class's students, so there is no Add student; only a board exam's own examinees are added here.
+                0 -> if (board) PrimaryFab("Add examinee", Icons.Rounded.PersonAdd, fabExpanded) { onIntent(ClassRosterIntent.AskAddStudent) }
+                // Scanning (phone) and uploading (desktop) happen in Check exams on the home, so the class screen has no scan button.
+                else -> Unit
             }
         },
     ) { padding ->
@@ -274,7 +263,7 @@ fun ClassScreen(
                             OutlinedTextField(
                                 query, { typed -> query = typed; onIntent(ClassRosterIntent.Search(typed)) },
                                 Modifier.fillMaxWidth(),
-                                placeholder = { Text("Search ${students.size} ${if (board) "examinees" else "students"}") },
+                                placeholder = { Text("Search…") },
                                 leadingIcon = { Icon(Icons.Rounded.Search, null) },
                                 trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = ""; onIntent(ClassRosterIntent.Search("")) }) { Icon(Icons.Rounded.Close, "Clear search") } },
                                 singleLine = true,
@@ -317,14 +306,14 @@ fun ClassScreen(
                         if (results.isEmpty()) item {
                             EmptyState(
                                 Icons.Rounded.Assessment, "No scores yet",
-                                if (canScan) if (LocalScanFromFiles.current) "Tap Scan sheets, pick an answer key, and choose pictures of the shaded sheets." else "Tap Scan sheets, pick a student and an answer key, and point the camera at the shaded sheet." else "$scanBlockedReason, then you can scan sheets here.",
+                                if (canScan) if (LocalScanFromFiles.current) "Open Check exams on the home, pick this class and an answer key, and choose pictures of the shaded sheets." else "Open Check exams on the home, pick this class and an answer key, and point the camera at the shaded sheet." else "$scanBlockedReason, then you can scan sheets here.",
                             )
                         } else {
                             if (unassigned > 0) item { UnassignedBanner(unassigned) { onAssign(null) } }
                             if (exams.size > 1) item { ExamFilter(exams, results.size, activeExam) { keyId -> onIntent(ClassRosterIntent.PickExam(keyId)) } }
                             item {
                                 ScoreSummary(
-                                    shownResults, viewKey, appMark,
+                                    shownResults, viewKey, appMark, state.content.classPassingMark, mayChangeMark,
                                     examMarks = exams.mapNotNull { exam -> allKeys.firstOrNull { it.id == exam.keyId }?.let { exam.name to it.effectivePassingMark } },
                                     onChangeMark = { onIntent(ClassRosterIntent.AskSetMark) },
                                     onAnalysis = analysisKeyId?.let { id -> { onAnalysis(id) } },
@@ -335,9 +324,6 @@ fun ClassScreen(
                             ResultRow(
                                 r,
                                 onOpen = { if (r.isAssigned) onOpenResult(r) else onAssign(null) },
-                                onDelete = {
-                                    deferDelete("result ${r.id}", "${r.studentName ?: "Sheet"} · ${r.score}/${r.total} deleted", { onIntent(ClassRosterIntent.HideResult(r.id)) }, { onIntent(ClassRosterIntent.RestoreResult(r.id)) }) { onIntent(ClassRosterIntent.DeleteResult(r.id)) }
-                                },
                                 modifier = Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null),
                             )
                         }
@@ -395,7 +381,7 @@ private fun StudentRow(student: Student, scans: List<ScanResult>, onOpen: () -> 
                 Text(student.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val last = scans.firstOrNull()
                 Text(
-                    (if (student.examineeNo.isNotBlank()) "${student.examineeNo} · " else "") + (if (last == null) "No scans yet" else "Latest: ${last.score}/${last.total} · ${last.keyName}"),
+                    (if (student.examineeNo.isNotBlank()) "${student.examineeNo} · " else "") + (if (last == null) "Not scored yet" else "Latest: ${last.score}/${last.total} · ${last.keyName}"),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -464,6 +450,9 @@ private fun ScoreSummary(
     /** The exam being looked at, or null when several exams are shown together. */
     viewKey: AnswerKey?,
     appMark: Int,
+    /** The class's rate from the school, or null. */
+    classMark: Int?,
+    mayChangeMark: Boolean,
     /** Each exam in view with the passing mark that applies to it. */
     examMarks: List<Pair<String, Int>>,
     onChangeMark: () -> Unit,
@@ -473,7 +462,8 @@ private fun ScoreSummary(
     val average = (fractions.average() * 100).toInt()
     // Each score passes against its own exam's mark.
     val passed = results.count { it.passed }
-    val mark = viewKey?.effectivePassingMark ?: appMark
+    val mark = classMark ?: viewKey?.effectivePassingMark ?: appMark
+    val shownMark = classRosterShownPassingMark(classMark, viewKey?.effectivePassingMark, examMarks.map { it.second }, appMark)
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             StatTile("${results.size}", "Scans", MaterialTheme.colorScheme.primary, Modifier.weight(1f))
@@ -481,13 +471,19 @@ private fun ScoreSummary(
             StatTile("$passed of ${results.size}", "Passed", scoreColor(passed.toFloat() / results.size, mark), Modifier.weight(1f))
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            if (viewKey != null) {
+            if (shownMark != null) {
+                // One passing rate, however many exams are in view.
                 Column(Modifier.weight(1f)) {
-                    Text("Passing mark ${viewKey.effectivePassingMark}%", style = MaterialTheme.typography.titleSmall)
-                    Text(viewKey.passingMarkSource.note.replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Passing mark $shownMark%", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        if (classMark != null) "Set by your school for this school year. It applies to every exam."
+                        else (viewKey?.passingMarkSource?.note ?: "The same for every exam here").replaceFirstChar { it.uppercase() },
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
-                TextButton(onClick = onChangeMark) { Text("Change") }
+                if (classMark == null && viewKey != null && mayChangeMark) TextButton(onClick = onChangeMark) { Text("Change") }
             } else {
+                // A class made here whose exams have marks of their own: the only case with more than one.
                 Column(Modifier.weight(1f)) {
                     Text("Each exam uses its own passing mark", style = MaterialTheme.typography.titleSmall)
                     Text(
@@ -512,9 +508,9 @@ private fun ScoreSummary(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ResultRow(r: ScanResult, onOpen: () -> Unit, onDelete: () -> Unit, modifier: Modifier) {
+private fun ResultRow(r: ScanResult, onOpen: () -> Unit, modifier: Modifier) {
     AppCard(modifier.fillMaxWidth(), onClick = onOpen) {
-        Row(Modifier.padding(start = 14.dp, top = 12.dp, bottom = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        Row(Modifier.padding(start = 14.dp, top = 12.dp, bottom = 12.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             ScoreRing(r.score, r.total, size = 56.dp, stroke = 6.dp, big = false, passingMark = r.passingMark)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
@@ -531,11 +527,11 @@ private fun ResultRow(r: ScanResult, onOpen: () -> Unit, onDelete: () -> Unit, m
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
                     Text(formatDate(r.scannedAt), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
                     PassPill(r.score, r.total, r.passingMark)
+                    ScanSourceChip(r.source)
                     if (!r.isAssigned) WarnPill("Needs a name")
                     if (r.hasImage) Pill("Marked sheet", MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer, Icons.Outlined.Image)
                 }
             }
-            RowMenu(onDelete = onDelete)
         }
     }
 }

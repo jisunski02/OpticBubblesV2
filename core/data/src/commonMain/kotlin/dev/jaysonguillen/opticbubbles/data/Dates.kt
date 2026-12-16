@@ -12,6 +12,12 @@ object Dates {
         return "${months[m - 1]} $d, $y"
     }
 
+    /** "Oct 24": the month and day only, for a line that says when something happened this school year. */
+    fun shortDay(epochMillis: Long, offsetMillis: Long = localOffsetMillis(epochMillis)): String {
+        val (_, month, day) = civil(epochMillis + offsetMillis)
+        return "${months[month - 1]} $day"
+    }
+
     /** "Oct 24, 2026 3:50 PM": the date and the time on a 12-hour clock, with AM or PM. Midnight is 12:00 AM and noon is 12:00 PM. */
     fun shortWithTime(epochMillis: Long, offsetMillis: Long = localOffsetMillis(epochMillis)): String {
         val minutesOfDay = ((epochMillis + offsetMillis).mod(86_400_000L) / 60_000L).toInt()

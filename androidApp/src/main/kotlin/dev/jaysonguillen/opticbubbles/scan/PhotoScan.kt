@@ -10,6 +10,7 @@ import android.os.Build
 import android.media.ExifInterface
 import dev.jaysonguillen.opticbubbles.sheet.SheetLayout
 import dev.jaysonguillen.opticbubbles.sheet.SheetSpec
+import dev.jaysonguillen.opticbubbles.data.ScanSource
 import dev.jaysonguillen.opticbubbles.ui.ScanCapture
 import org.opencv.android.Utils
 import org.opencv.core.Mat
@@ -48,7 +49,7 @@ object PhotoScan {
                 is SheetScanner.Result.WrongSheet -> Outcome.WrongSheet(r.found)
                 is SheetScanner.Result.Success -> try {
                     val doubtful = r.fills.indices.filter { AnswerReader.isDoubtful(r.fills[it]) }
-                    Outcome.Read(ScanCapture(r.answers, listOf(SheetScanner.encodePage(r.flattened, layout)), SheetScanner.encodeNameLine(r.flattened), doubtful))
+                    Outcome.Read(ScanCapture(r.answers, listOf(SheetScanner.encodePage(r.flattened, layout)), SheetScanner.encodeNameLine(r.flattened), doubtful, ScanSource.Upload))
                 } finally {
                     r.flattened.release()
                 }

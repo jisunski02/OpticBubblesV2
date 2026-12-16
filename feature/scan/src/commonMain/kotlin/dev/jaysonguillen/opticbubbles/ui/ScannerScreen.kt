@@ -2,13 +2,21 @@ package dev.jaysonguillen.opticbubbles.ui
 
 import androidx.compose.runtime.Composable
 import dev.jaysonguillen.opticbubbles.data.AnswerKey
+import dev.jaysonguillen.opticbubbles.data.ScanSource
 
 /**
  * What a scan produced: one character per item (a letter, '_' for blank, '*' for more than one shaded),
  * a flattened image of each page, in order, for [ResultAnnotator] to mark up, and a small photo of the sheet's
  * Name line (null if it couldn't be cut out). [doubtful] lists the 0-based items that were read but only lightly or partly shaded.
+ * [source] is how the sheet was taken: live by the camera, or from a picture chosen from the gallery or a file.
  */
-class ScanCapture(val answers: String, val pages: List<ByteArray>, val nameImage: ByteArray? = null, val doubtful: List<Int> = emptyList())
+class ScanCapture(
+    val answers: String,
+    val pages: List<ByteArray>,
+    val nameImage: ByteArray? = null,
+    val doubtful: List<Int> = emptyList(),
+    val source: ScanSource = ScanSource.Camera,
+)
 
 /** What the camera screen is asked to do. */
 class ScannerRequest(

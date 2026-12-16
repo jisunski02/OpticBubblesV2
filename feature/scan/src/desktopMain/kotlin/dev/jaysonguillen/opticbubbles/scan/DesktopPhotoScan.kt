@@ -2,6 +2,7 @@ package dev.jaysonguillen.opticbubbles.scan
 
 import dev.jaysonguillen.opticbubbles.sheet.SheetLayout
 import dev.jaysonguillen.opticbubbles.sheet.SheetSpec
+import dev.jaysonguillen.opticbubbles.data.ScanSource
 import dev.jaysonguillen.opticbubbles.ui.ScanCapture
 
 /** Reads a sheet from a picture file instead of a live camera: the shared reader, run once on one picture. */
@@ -30,7 +31,7 @@ object DesktopPhotoScan {
                 val doubtful = reading.fills.indices.filter { AnswerReader.isDoubtful(reading.fills[it]) }
                 val page = ScanImages.pageJpeg(ScanImages.page(flattened, layout), layout) { GrayPictures.jpeg(it, 85) } ?: return Outcome.Unreadable
                 val nameLine = ScanImages.nameLine(flattened)?.let { GrayPictures.jpeg(it, 80) }
-                Outcome.Read(ScanCapture(reading.answers, listOf(page), nameLine, doubtful))
+                Outcome.Read(ScanCapture(reading.answers, listOf(page), nameLine, doubtful, ScanSource.Upload))
             }
         }
     }

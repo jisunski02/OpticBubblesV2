@@ -164,7 +164,7 @@ fun ExamineeScreen(state: ExamineeState, onIntent: (ExamineeIntent) -> Unit, onB
                         RatingBar(shownPct?.toFloat(), rating.part.minimum, color, grow)
                         if (shownPct != null) Text(
                             "Adds ${BoardGrading.format(shownPct * rating.part.weight / totalWeight)} points to the average" +
-                                (if (tried.containsKey(rating.part.keyId)) " (tried)" else rating.result?.let { " · ${it.score} of ${it.total} correct" }.orEmpty()),
+                                (if (tried.containsKey(rating.part.keyId)) " (tried)" else rating.result?.let { " · ${it.score} of ${it.total}" }.orEmpty()),
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }

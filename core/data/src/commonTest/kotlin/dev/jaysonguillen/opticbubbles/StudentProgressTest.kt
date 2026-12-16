@@ -14,12 +14,11 @@ class StudentProgressTest {
         ScanResult(nextId++, student, student?.let { "S$it" }, exam, "Exam $exam", correct, total, "", at)
 
     @Test
-    fun scoresAreListedOldestFirstWithAveragePassesAndBest() {
+    fun scoresAreListedOldestFirstWithPassesAndBest() {
         val rows = listOf(score(1, 3, 18, at = 30), score(1, 1, 10, at = 10), score(1, 2, 16, at = 20), score(2, 1, 20, at = 11))
         val p = StudentProgress.build(1, rows, passingMark = 75)
         assertEquals(listOf(1L, 2L, 3L), p.points.map { it.result.keyId })           // by date, not by exam number
         assertEquals(listOf(50, 80, 90), p.points.map { it.percent })
-        assertEquals(73, p.averagePercent)                                            // (50 + 80 + 90) / 3
         assertEquals(2, p.passedCount)
         assertEquals(90, p.best?.percent)
     }
@@ -44,7 +43,7 @@ class StudentProgressTest {
     }
 
     @Test
-    fun theClassAverageCountsEachStudentsLatestSheetOnce() {
+    fun theStudentsPlaceOnAnExamCountsEachStudentsLatestSheetOnce() {
         val rows = listOf(
             score(1, 1, 10, at = 1),          // student 1: 50%
             score(2, 1, 20, at = 1),          // student 2: first try 100%...
@@ -52,22 +51,30 @@ class StudentProgressTest {
             score(3, 1, 18, at = 1),          // student 3: 90%
         )
         val p = StudentProgress.build(1, rows, 75)
-        assertEquals(63, p.points.single().classAverage)                              // (50 + 50 + 90) / 3 = 63.3
-        assertEquals(-13, p.points.single().versusClass)
+        assertEquals(2, p.points.single().rank, "behind student 3; student 2's 50% ties but does not beat student 1")
+        assertEquals(3, p.points.single().scoredCount)
+        assertEquals(1, StudentProgress.build(3, rows, 75).points.single().rank)
     }
 
     @Test
-    fun noComparisonWhenNobodyElseWasScoredOnTheExam() {
+    fun theSameScoreSharesAPlace() {
+        val rows = listOf(score(1, 1, 18, at = 1), score(2, 1, 18, at = 2), score(3, 1, 10, at = 3))
+        assertEquals(1, StudentProgress.build(1, rows, 75).points.single().rank)
+        assertEquals(1, StudentProgress.build(2, rows, 75).points.single().rank)
+        assertEquals(3, StudentProgress.build(3, rows, 75).points.single().rank)
+    }
+
+    @Test
+    fun noPlaceWhenNobodyElseWasScoredOnTheExam() {
         val p = StudentProgress.build(1, listOf(score(1, 1, 15, 1), score(null, 1, 5, 2)), 75)   // the other sheet has no name yet
-        assertNull(p.points.single().classAverage)
-        assertNull(p.points.single().versusClass)
+        assertNull(p.points.single().rank)
+        assertNull(p.points.single().scoredCount)
     }
 
     @Test
     fun aStudentWithNoScoresGetsEmptyNumbers() {
         val p = StudentProgress.build(9, listOf(score(1, 1, 15, 1)), 75)
         assertTrue(p.points.isEmpty())
-        assertEquals(0, p.averagePercent)
         assertNull(p.best)
         assertEquals(Trend.NONE, p.trend)
     }

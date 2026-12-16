@@ -1,0 +1,3 @@
+-- v17 -> v18: the passing rate a class was set up with. A class that came from the school keeps the rate of its school year (and term), so next year's rate never changes
+-- what this year's scores said; a class made on the device has none and follows the app's marks as before.
+ALTER TABLE classGroup ADD COLUMN passingMark INTEGER;

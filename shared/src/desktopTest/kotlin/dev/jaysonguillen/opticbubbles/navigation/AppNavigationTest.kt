@@ -36,6 +36,8 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -90,7 +92,7 @@ class AppNavigationTest {
 
     private var prefill = SignInPrefill()
 
-    private fun ComposeUiTest.showApp(startMessage: String? = null, scanFromFiles: Boolean = false, session: SessionManager = quietSession()) = setContent {
+    private fun ComposeUiTest.showApp(scanFromFiles: Boolean = false, session: SessionManager = quietSession()) = setContent {
       CompositionLocalProvider(LocalScanFromFiles provides scanFromFiles, LocalSignInPrefill provides prefill) {
         val scanner: ScannerScreen = { request -> scanRequest = request; Text("Fake camera") }
         AppKoin(
@@ -103,7 +105,7 @@ class AppNavigationTest {
                 transfer = NoDataTransfer,
                 session = session,
             ),
-        ) { App(startMessage) }
+        ) { App() }
       }
     }
 
@@ -212,10 +214,8 @@ class AppNavigationTest {
     }
 
     private fun ComposeUiTest.openReleaseCenter() {
-        waitForText("My subjects")
-        onNodeWithContentDescription("School tools").performClick()
-        waitForText("Admin tools")
-        onNodeWithText("Release results").performScrollTo().performClick()
+        waitForText("Run the school")                      // the admin's own home
+        onAllNodesWithText("Release results").onLast().performScrollTo().performClick()
         waitForText("Choose what students can see")
     }
 
@@ -247,8 +247,10 @@ class AppNavigationTest {
     }
 
     /** A session already signed in as a teacher whose school has [status] and the given capabilities on, as a fake server would say. */
-    private fun signedInSession(status: String = "active", allowed: List<String> = emptyList(), validUntil: String = "2999-01-01T00:00:00Z", role: String = "faculty"): SessionManager {
-        val capabilities = listOf("manage_students", "manage_keys", "correct_scores", "release_results").joinToString(",") { "\"$it\":{\"allowed\":${it in allowed}}" }
+    private fun signedInSession(status: String = "active", allowed: List<String> = emptyList(), validUntil: String = "2999-01-01T00:00:00Z", role: String = "faculty", switches: Map<String, Boolean> = emptyMap()): SessionManager {
+        // [switches] are capabilities the school says something about explicitly (board_exams, scan_sheets); the others follow [allowed].
+        val named = (listOf("manage_students", "manage_keys", "correct_scores", "release_results").map { it to (it in allowed) } + switches.toList())
+        val capabilities = named.joinToString(",") { (code, on) -> "\"$code\":{\"allowed\":$on}" }
         val reply = """{"access_token":"a","refresh_token":"r","user":{"id":"U","name":"Mia","email":"mia@school.test","role":"$role"},"school":{"id":"S","name":"Demo School"},"policy":{"version":1,"status":"$status","capabilities":{$capabilities},"valid_until":"$validUntil"}}"""
         val session = SessionManager(
             MockEngine { respond(reply, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json")) },
@@ -284,27 +286,39 @@ class AppNavigationTest {
     private fun ComposeUiTest.onAllNodesWithTextCount(text: String) = onAllNodesWithText(text).fetchSemanticsNodes().size
     private fun ComposeUiTest.back() = onNodeWithContentDescription("Back").performClick()
 
-    @Test
-    fun startsOnTheSubjectList() = runComposeUiTest {
-        database.repository.addSubject("Math")
-        showApp()
-
-        waitForText("My subjects")
-        waitForText("Math")
+    /** Home, then Faculty tools, then Class results: the list of the teacher's classes. */
+    private fun ComposeUiTest.openClassList() {
+        waitForText("Faculty tools")
+        onNodeWithText("Faculty tools").performClick()
+        waitForText("Class results")
+        onNodeWithText("Class results").performClick()
     }
 
     @Test
-    fun openingASubjectAndGoingBackReturnsToTheList() = runComposeUiTest {
+    fun theFacultyHomeHasCheckExamsAndFacultyToolsAndNoListOfSubjects() = runComposeUiTest {
         database.repository.addSubject("Math")
         showApp()
-        waitForText("Math")
 
-        onNodeWithText("Math").performClick()
-        waitForText("Answer keys")            // the subject screen's own tab
+        waitForText("Check exams")
+        waitForText("Faculty tools")
+        waitForNoText("Math")
+        waitForNoDescription("New subject")
+    }
+
+    @Test
+    fun openingTheClassListAndGoingBackReturnsToTheHome() = runComposeUiTest {
+        val subject = database.repository.addSubject("Math")
+        database.repository.addClass(subject, "7-Sampaguita")
+        showApp()
+
+        openClassList()
+        waitForText("7-Sampaguita")
+        waitForText("Math")                   // the subject's name heads its classes
 
         back()
-        waitForNoText("Answer keys")
-        waitForText("My subjects")
+        waitForText("Class results")          // the tools
+        back()
+        waitForText("Check exams")
     }
 
     @Test
@@ -312,79 +326,127 @@ class AppNavigationTest {
         val subject = database.repository.addSubject("Math")
         database.repository.addClass(subject, "7-Sampaguita")
         showApp()
-        waitForText("Math")
 
-        onNodeWithText("Math").performClick()
-        waitForText("Answer keys")            // the subject screen, with its class listed
-
+        openClassList()
+        waitForText("7-Sampaguita")
         onNodeWithText("7-Sampaguita").performClick()
         waitForText("Scores")                 // the class screen
-        waitForNoText("Answer keys")
 
         back()
-        waitForText("Answer keys")            // back on the subject
         waitForNoText("Scores")
+        waitForText("7-Sampaguita")           // back on the class list
         back()
-        waitForText("My subjects")
+        back()
+        waitForText("Check exams")
     }
 
     @Test
     fun everyShortcutOnTheHomeScreenOpensItsOwnScreenAndBackReturns() = runComposeUiTest {
         showApp()
-        waitForText("My subjects")
+        waitForText("Check exams")
 
         val shortcuts: List<Pair<String, () -> Unit>> = listOf(
             "Answer sheets and grading" to { onNodeWithContentDescription("Sheet settings").performClick() },
-            "Keep your records safe" to { onNodeWithContentDescription("Backup and restore").performClick() },
             "Your school's classes" to { onNodeWithContentDescription("School account").performClick() },
-            "Exams with several parts, passed on a general average" to { onNodeWithText("Board exams").performClick() },
         )
         for ((marker, open) in shortcuts) {
             open()
             waitForText(marker)
-            waitForNoText("My subjects")
+            waitForNoText("Check exams")
             back()
-            waitForText("My subjects")
+            waitForText("Check exams")
         }
     }
 
     @Test
     fun theBlankSheetGeneratorOpensAndBackReturns() = runComposeUiTest {
         showApp()
-        waitForText("My subjects")
+        waitForText("Check exams")
 
-        onNodeWithText("Blank answer sheet").performClick()
-        waitForNoText("My subjects")
+        waitForText("Faculty tools")
+        onNodeWithText("Faculty tools").performClick()
+        waitForText("Blank answer sheets")
+        onNodeWithText("Blank answer sheets").performClick()
+        waitForNoText("Faculty tools")
 
         back()
-        waitForText("My subjects")
+        waitForText("Blank answer sheets")    // the tools
+        back()
+        waitForText("Check exams")
+    }
+
+    // ---- Faculty features an admin or the superadmin can switch off ------------------------------------------------------------------
+
+    @Test
+    fun boardExamsAreNotInFacultyToolsWhenTheSchoolSwitchesThemOffForAll() = runComposeUiTest {
+        database.repository.addSubject("Math")
+        showApp(session = signedInSession(allowed = listOf("manage_students", "manage_keys"), switches = mapOf("board_exams" to false)))
+        waitForText("Faculty tools")
+        onNodeWithText("Faculty tools").performClick()
+        waitForText("Blank answer sheets")
+
+        assertEquals(0, onAllNodesWithTextCount("Board exams"), "the whole tile is gone, not just disabled")
     }
 
     @Test
-    fun theNoteGivenToTheAppIsShownOnTheFirstScreen() = runComposeUiTest {
-        showApp(startMessage = "Restored 2 subjects, 5 students and 9 scores")
+    fun boardExamsAreInFacultyToolsWhenTheSwitchIsOnAndWhenTheSchoolSaysNothingAboutIt() = runComposeUiTest {
+        database.repository.addSubject("Math")
+        showApp(session = signedInSession(allowed = listOf("manage_students", "manage_keys"), switches = mapOf("board_exams" to true)))
+        waitForText("Faculty tools")
+        onNodeWithText("Faculty tools").performClick()
+        waitForText("Board exams")
+    }
 
-        waitForText("Restored 2 subjects, 5 students and 9 scores")
+    @Test
+    fun whenScanningIsSwitchedOffForThisTeacherCheckExamsSaysSoAndTheButtonIsGreyedOut() = runComposeUiTest {
+        openClassReadyToScan(session = signedInSession(allowed = listOf("manage_students", "manage_keys"), switches = mapOf("scan_sheets" to false)))
+
+        openCheckExamsFromTheHome()
+        waitForText("Which exam?")
+        onNodeWithText("Quiz 1").performClick()
+        waitForText("Whose sheets?")
+        onNodeWithTag("check-exams-go").assertIsNotEnabled()
+        waitForText("Scanning is turned off for your account by your school.")
+    }
+
+    @Test
+    fun theClassScreenHasNoScanButtonAndCheckExamsFromTheHomeChoosesTheOnlyClass() = runComposeUiTest {
+        openClassReadyToScan(session = signedInSession(allowed = listOf("manage_students", "manage_keys"), switches = mapOf("scan_sheets" to true)))
+
+        onNodeWithContentDescription("Scan sheets").assertDoesNotExist()
+        openCheckExamsFromTheHome()
+        waitForText("Which exam?")        // the only class was chosen for us
+        onNodeWithText("Quiz 1").performClick()
+        waitForText("Whose sheets?")
+        onNodeWithTag("check-exams-go").assertIsEnabled()
     }
 
     /** A class with one student and one finished answer key, opened to its screen. */
-    private fun ComposeUiTest.openClassReadyToScan(scanFromFiles: Boolean = false): Long {
+    private fun ComposeUiTest.openClassReadyToScan(scanFromFiles: Boolean = false, session: SessionManager = quietSession()): Long {
         val subject = database.repository.addSubject("Math")
         val classId = database.repository.addClass(subject, "7-Sampaguita")
         val studentId = database.repository.addStudent(classId, "Ana Cruz")
         database.repository.addKey(subject, "Quiz 1", SheetSpec(20, 4), "A".repeat(20))
-        showApp(scanFromFiles = scanFromFiles)
-        waitForText("Math")
-        onNodeWithText("Math").performClick()
+        showApp(scanFromFiles = scanFromFiles, session = session)
+        openClassList()
         waitForText("7-Sampaguita")
         onNodeWithText("7-Sampaguita").performClick()
         waitForText("Scores")
         return studentId
     }
 
+    /** The class screen has no scan button: go back to the home and open Check exams from its tile. */
+    private fun ComposeUiTest.openCheckExamsFromTheHome() {
+        onNodeWithText("Scores").performClick()
+        onNodeWithContentDescription("Check exams").assertDoesNotExist()
+        // The class was opened through Faculty tools and Class results: go back until the home is showing.
+        repeat(4) { if (onAllNodesWithTag("check-exams-card").fetchSemanticsNodes().isEmpty()) { back(); waitForIdle() } }
+        onNodeWithTag("check-exams-card").performClick()
+    }
+
     private fun ComposeUiTest.openCameraFor(whole: Boolean) {
-        onNodeWithContentDescription("Scan sheets").performClick()
-        waitForText("Choose the exam, then how to scan")
+        openCheckExamsFromTheHome()
+        waitForText("Which exam?")
         waitForText("Quiz 1")
         onNodeWithText("Quiz 1").performClick()
         if (!whole) {
@@ -392,7 +454,7 @@ class AppNavigationTest {
             waitForText("Ana Cruz")
             onNodeWithText("Ana Cruz").performClick()
         }
-        onNodeWithText("Open camera").performClick()
+        onNodeWithTag("check-exams-go").performClick()
         waitForText("Fake camera")
     }
 
@@ -408,9 +470,9 @@ class AppNavigationTest {
         waitForNoText("Fake camera")
 
         back()
-        waitForText("Choose the exam, then how to scan")     // the camera was replaced, so Back skips over it
+        waitForText("Which exam?")     // the camera was replaced, so Back skips over it
         back()
-        waitForText("Scores")                                  // and then the class
+        waitForText("Faculty tools")                           // and then the home it was opened from
     }
 
     @Test
@@ -420,11 +482,11 @@ class AppNavigationTest {
 
         runOnUiThread { scanRequest!!.onClose() }
 
-        waitForText("Choose the exam, then how to scan")
+        waitForText("Which exam?")
     }
 
     @Test
-    fun finishingABatchWithEverySheetNamedLandsOnTheClassScoresWithANote() = runComposeUiTest {
+    fun finishingABatchWithEverySheetNamedLandsBackOnCheckExamsWithANote() = runComposeUiTest {
         val studentId = openClassReadyToScan()
         openCameraFor(whole = true)
 
@@ -432,11 +494,11 @@ class AppNavigationTest {
 
         waitForText("1 score saved")
         waitForNoText("Fake camera")
-        waitForText("Scores")
+        waitForText("Which exam?")
     }
 
     @Test
-    fun finishingABatchWithUnnamedSheetsGoesToNamingThemAndDoneReturnsToTheClass() = runComposeUiTest {
+    fun finishingABatchWithUnnamedSheetsGoesToNamingThemAndDoneReturnsToCheckExams() = runComposeUiTest {
         openClassReadyToScan()
         openCameraFor(whole = true)
 
@@ -447,7 +509,7 @@ class AppNavigationTest {
         onNodeWithText("No name? Assign to Ana Cruz (the only one missing)").performClick()
         waitForText("Done")
         onNodeWithText("Done").performClick()
-        waitForText("Scores")
+        waitForText("Which exam?")
         waitForNoText("Done")
     }
 
@@ -457,33 +519,27 @@ class AppNavigationTest {
         showApp(session = signedInSession(status = "disabled"))
 
         waitForText("This account is switched off")
-        waitForNoText("My subjects")
+        waitForNoText("Check exams")
         onNodeWithText("Sign out").performClick()
         waitForText("Sign in to your school to start.")
-        waitForNoText("My subjects")
+        waitForNoText("Check exams")
     }
 
     @Test
     fun anExpiredAllowanceAsksToConnectAndKeepsTheRecordsSafe() = runComposeUiTest {
         showApp(session = signedInSession(validUntil = "2020-01-01T00:00:00Z"))
         waitForText("Connect to keep using the app")
-        waitForNoText("My subjects")
+        waitForNoText("Check exams")
     }
 
     @Test
-    fun aSchoolThatSwitchedOffKeysHidesTheButtonButScanningStays() = runComposeUiTest {
+    fun aSchoolThatSwitchedOffKeysHidesTheNewKeyButton() = runComposeUiTest {
         val subject = database.repository.addSubject("Math")
         database.repository.addClass(subject, "7-Sampaguita")
         showApp(session = signedInSession(allowed = emptyList()))
+        openKeysFromHome("faculty")
         waitForText("Math")
-        onNodeWithText("Math").performClick()
-        waitForText("Answer keys")
-        onNodeWithText("Answer keys").performClick()
-        waitForNoDescription("New answer key")
-        onNodeWithText("Classes").performClick()
-        onNodeWithText("7-Sampaguita").performClick()
-        waitForText("Scores")
-        waitForNoDescription("Add student")
+        waitForNoText("New key")
     }
 
     @Test
@@ -491,14 +547,13 @@ class AppNavigationTest {
         val subject = database.repository.addSubject("Math")
         database.repository.addClass(subject, "7-Sampaguita")
         showApp(session = signedInSession(allowed = listOf("manage_students", "manage_keys")))
-        waitForText("Math")
         waitForNoDescription("New subject")
-        onNodeWithText("Math").performClick()
-        waitForText("Answer keys")
+        openKeysFromHome("faculty")
+        waitForText("New key")
+        back()
+        back()
+        openClassList()
         waitForNoDescription("Add class")
-        onNodeWithText("Answer keys").performClick()
-        waitForDescription("New answer key")
-        onNodeWithText("Classes").performClick()
         onNodeWithText("7-Sampaguita").performClick()
         waitForText("Scores")
         waitForNoDescription("Add student")
@@ -509,10 +564,9 @@ class AppNavigationTest {
     @Test
     fun theSchoolsClassesAppearOnTheirOwnAfterSigningInWithNothingPressed() = runComposeUiTest {
         showApp(session = schoolSession())
-        waitForText("My subjects")
-        waitForText("Mathematics")
+        waitForText("Check exams")
         waitForNoDescription("New subject")
-        onNodeWithText("Mathematics").performClick()
+        openClassList()
         waitForText("7-Rose")
         waitForNoDescription("Add class")
         onNodeWithText("7-Rose").performClick()
@@ -527,10 +581,10 @@ class AppNavigationTest {
         showApp(session = signedOutSession())
         waitForText("Sign in to your school to start.")
         waitForText("Sign in")
-        waitForNoText("My subjects")
+        waitForNoText("Check exams")
         waitForNoText("Math")
         waitForNoDescription("School account")
-        waitForNoDescription("School tools")
+        waitForNoText("Faculty tools")
     }
 
     @Test
@@ -540,7 +594,7 @@ class AppNavigationTest {
         waitForText("Sign in to your school to start.")
         waitForText("http://localhost:8080")
         waitForText("teacher@example.test")
-        waitForNoText("My subjects")
+        waitForNoText("Check exams")
     }
 
     /** How many password boxes say they are in the given state ("Password hidden" or "Password shown"). */
@@ -568,9 +622,9 @@ class AppNavigationTest {
     @Test
     fun aTeacherGetsOnlyTheirStudentLinksUntilTheSchoolAllowsReleasing() = runComposeUiTest {
         showApp(session = signedInSession(role = "faculty"))
-        waitForText("My subjects")
-        onNodeWithContentDescription("School tools").performClick()
-        waitForText("Faculty tools")
+        waitForText("Check exams")
+        onNodeWithText("Faculty tools").performClick()
+        waitForText("Student links")
         waitForText("Student links")
         waitForNoText("Release results")
         waitForNoText("People")
@@ -580,9 +634,9 @@ class AppNavigationTest {
     @Test
     fun studentLinksListsSubjectsWithOneWordStatusesAndKeepsScoresOffTheCardsUntilViewScoresIsTapped() = runComposeUiTest {
         showApp(session = resultsSession())
-        waitForText("My subjects")
-        onNodeWithContentDescription("School tools").performClick()
-        waitForText("Faculty tools")
+        waitForText("Check exams")
+        onNodeWithText("Faculty tools").performClick()
+        waitForText("Student links")
         onNodeWithText("Student links").performScrollTo().performClick()
         waitForText("Mathematics")
         // Everything starts closed: only the subject and its status show, not the classes or the students.
@@ -619,9 +673,9 @@ class AppNavigationTest {
     @Test
     fun aSubjectHasOneLinkForAllItsClassesAndSaysHowStudentsGetIn() = runComposeUiTest {
         showApp(session = resultsSession())
-        waitForText("My subjects")
-        onNodeWithContentDescription("School tools").performClick()
-        waitForText("Faculty tools")
+        waitForText("Check exams")
+        onNodeWithText("Faculty tools").performClick()
+        waitForText("Student links")
         onNodeWithText("Student links").performScrollTo().performClick()
         waitForText("Link for all classes")
         onNodeWithText("Link for all classes").performClick()
@@ -636,9 +690,9 @@ class AppNavigationTest {
     @Test
     fun aSubjectsGoodLinkIsShownWithItsExpiryAndCanBeCopied() = runComposeUiTest {
         showApp(session = resultsSession(subjectLink = "{\"active\":true,\"view_count\":2,\"expires_at\":\"2027-01-10T00:00:00Z\",\"expired\":false,\"url\":\"http://localhost:8080/sj/good\"}"))
-        waitForText("My subjects")
-        onNodeWithContentDescription("School tools").performClick()
-        waitForText("Faculty tools")
+        waitForText("Check exams")
+        onNodeWithText("Faculty tools").performClick()
+        waitForText("Student links")
         onNodeWithText("Student links").performScrollTo().performClick()
         waitForText("Link for all classes")
         onNodeWithText("Link for all classes").performClick()
@@ -652,9 +706,9 @@ class AppNavigationTest {
     @Test
     fun aSubjectsExpiredLinkOffersANewOneInsteadOfCopying() = runComposeUiTest {
         showApp(session = resultsSession(subjectLink = "{\"active\":true,\"view_count\":2,\"expires_at\":\"2026-12-01T00:00:00Z\",\"expired\":true}"))
-        waitForText("My subjects")
-        onNodeWithContentDescription("School tools").performClick()
-        waitForText("Faculty tools")
+        waitForText("Check exams")
+        onNodeWithText("Faculty tools").performClick()
+        waitForText("Student links")
         onNodeWithText("Student links").performScrollTo().performClick()
         waitForText("Link for all classes")
         onNodeWithText("Link for all classes").performClick()
@@ -667,9 +721,9 @@ class AppNavigationTest {
     @Test
     fun theScoresDialogSaysWhetherAnExamIsReleasedToTheStudent() = runComposeUiTest {
         showApp(session = resultsSession())
-        waitForText("My subjects")
-        onNodeWithContentDescription("School tools").performClick()
-        waitForText("Faculty tools")
+        waitForText("Check exams")
+        onNodeWithText("Faculty tools").performClick()
+        waitForText("Student links")
         onNodeWithText("Student links").performScrollTo().performClick()
         waitForText("Mathematics")
         onNodeWithText("Mathematics").performClick()
@@ -677,15 +731,15 @@ class AppNavigationTest {
         onNodeWithText("7-Rose").performClick()
         waitForText("Ana Cruz")
         onAllNodesWithText("View scores")[0].performClick()
-        waitForText("Released to the student")
+        waitForText("Released")
     }
 
     @Test
     fun aStudentsGoodLinkIsShownWithItsExpiryAndCanBeCopiedWhileAnExpiredOneOffersANewOne() = runComposeUiTest {
         showApp(session = resultsSession())
-        waitForText("My subjects")
-        onNodeWithContentDescription("School tools").performClick()
-        waitForText("Faculty tools")
+        waitForText("Check exams")
+        onNodeWithText("Faculty tools").performClick()
+        waitForText("Student links")
         onNodeWithText("Student links").performScrollTo().performClick()
         waitForText("Mathematics")
         onNodeWithText("Mathematics").performClick()
@@ -956,9 +1010,9 @@ class AppNavigationTest {
     @Test
     fun searchingStudentLinksOpensWhateverMatches() = runComposeUiTest {
         showApp(session = resultsSession())
-        waitForText("My subjects")
-        onNodeWithContentDescription("School tools").performClick()
-        waitForText("Faculty tools")
+        waitForText("Check exams")
+        onNodeWithText("Faculty tools").performClick()
+        waitForText("Student links")
         onNodeWithText("Student links").performScrollTo().performClick()
         waitForText("Mathematics")
         waitForNoText("Ana Cruz")
@@ -970,18 +1024,17 @@ class AppNavigationTest {
     @Test
     fun aTeacherWhoseSchoolAllowsReleasingSeesThatToo() = runComposeUiTest {
         showApp(session = signedInSession(role = "faculty", allowed = listOf("release_results")))
-        waitForText("My subjects")
-        onNodeWithContentDescription("School tools").performClick()
-        waitForText("Faculty tools")
+        waitForText("Check exams")
+        onNodeWithText("Faculty tools").performClick()
+        waitForText("Student links")
         waitForText("Release results")
     }
 
     @Test
     fun anAdminGetsTheSchoolToolsWithThePeopleButNotThePermissions() = runComposeUiTest {
         showApp(session = signedInSession(role = "admin"))
-        waitForText("My subjects")
-        onNodeWithContentDescription("School tools").performClick()
-        waitForText("Admin tools")
+        waitForText("Run the school")
+        waitForNoText("Check exams")
         waitForText("People")
         waitForText("Student links")
         waitForText("Subjects and classes")
@@ -995,46 +1048,45 @@ class AppNavigationTest {
     @Test
     fun aSuperadminAlsoGetsToSetWhatEachRoleMayDo() = runComposeUiTest {
         showApp(session = signedInSession(role = "superadmin"))
-        waitForText("My subjects")
-        onNodeWithContentDescription("School tools").performClick()
-        waitForText("Superadmin tools")
+        // The superadmin's home is the control centre, not the teacher's subjects list.
+        waitForText("Run the school")
+        waitForNoText("Check exams")
         waitForText("People")
         waitForText("Student links")
         waitForText("What each role may do")
+        waitForText("Passing rate")
+        waitForText("Board exam rules")
         waitForText("School year and terms")
         waitForText("Activity log")
-        back()
-        waitForText("My subjects")
     }
 
     @Test
     fun everyScreenOfTheSuperadminsSchoolToolsOpensWithoutCrashingAndBackReturns() = runComposeUiTest {
         showApp(session = signedInSession(role = "superadmin"))
-        waitForText("My subjects")
-        onNodeWithContentDescription("School tools").performClick()
-        waitForText("Superadmin tools")
+        waitForText("Run the school")
         // Each screen is opened and left; a screen that can't be laid out (this once crashed the Activity log) fails here.
         // The marker is each screen's own subtitle, which the hub card of the same name doesn't have.
         val screens = listOf(
             "People" to "Your school's accounts", "Subjects and classes" to "Teaching setup",
             "Corrections to approve" to "Asked for by faculty", "Release results" to "Choose what students can see", "Student links" to "Scores by subject, personal link, PIN and QR",
             "School year and terms" to "Dates as 2026-06-01", "What each role may do" to "Faculty, admins and students", "Activity log" to "Newest first",
+            "Passing rate" to "One rate for every exam", "Board exam rules" to "Board exam rules",
+            "Exceptions" to "Switches for one subject, class or teacher",
         )
         for ((card, marker) in screens) {
-            onNodeWithText(card).performScrollTo().performClick()
+            // The home's charts and numbers say some of these words too; the tile is the last place the words appear.
+            onAllNodesWithText(card).onLast().performScrollTo().performClick()
             waitForText(marker)
             back()
-            waitForText("Superadmin tools")
+            waitForText("Run the school")
         }
     }
 
     @Test
     fun peopleListsEveryoneElseAndNotYouAndSaysWhoIsOnlineAndWhenOthersWereLastSeenWithAmOrPm() = runComposeUiTest {
         showApp(session = peopleSession())
-        waitForText("My subjects")
-        onNodeWithContentDescription("School tools").performClick()
-        waitForText("Admin tools")
-        onNodeWithText("People").performClick()
+        waitForText("Run the school")
+        onAllNodesWithText("People").onLast().performScrollTo().performClick()
         waitForText("Cara Teacher")
         waitForText("Ben Admin")
         waitForNoText("Mia Admin")                       // you are obviously in your own school
@@ -1059,10 +1111,7 @@ class AppNavigationTest {
         val subject = database.repository.saveDownloadedSubject("SUB1", "Math", null).id
         database.repository.saveDownloadedKey("K1", subject, "Quiz 1", SheetSpec(20, 4), "ABCDABCDABCDABCDABCD", "", 1, null)
         showApp(session = session)
-        waitForText("Math")
-        onNodeWithText("Math").performClick()
-        waitForText("Answer keys")
-        onNodeWithText("Answer keys").performClick()
+        openKeysFromHome(role)
         waitForText("Quiz 1")
         onNodeWithText("Quiz 1").performClick()
         // The form of a key somebody may change, or the read-only view of one they may only look at.
@@ -1175,66 +1224,94 @@ class AppNavigationTest {
         waitForNoText("Who can change this key")                        // choosing who may change it is for admins
     }
 
+    /** A teacher reaches the answer keys through Faculty tools; an admin or the superadmin from the Answer keys tile on their home. */
+    private fun ComposeUiTest.openKeysFromHome(role: String) {
+        if (role == "faculty") {
+            waitForText("Faculty tools")
+            onNodeWithText("Faculty tools").performClick()
+            waitForText("Blank answer sheets")
+            onNodeWithTag("area:Keys").performScrollTo().performClick()
+            return
+        }
+        waitForText("Run the school")
+        onNodeWithTag("area:Keys").performScrollTo().performClick()
+    }
+
     private fun ComposeUiTest.openKeysTab(role: String) {
         val subject = database.repository.saveDownloadedSubject("SUB1", "Math", null).id
         database.repository.saveDownloadedKey("K1", subject, "Quiz 1", SheetSpec(20, 4), "ABCDABCDABCDABCDABCD", "", 1, null)
         showApp(session = signedInSession(role = role, allowed = listOf("manage_keys")))
-        waitForText("Math")
-        onNodeWithText("Math").performClick()
-        waitForText("Answer keys")
-        onNodeWithText("Answer keys").performClick()
+        openKeysFromHome(role)
         waitForText("Quiz 1")
     }
 
     @Test
     fun facultyAreOfferedMakingAKeyButAdminsAndTheSuperadminAreNot() = runComposeUiTest {
         openKeysTab("faculty")
-        waitForDescription("New answer key")
+        waitForText("New key")
     }
 
     @Test
     fun anAdminIsNotOfferedMakingAKeyEvenWhenThePolicyAllowsIt() = runComposeUiTest {
         openKeysTab("admin")
+        waitForNoText("New key")
+    }
+
+    @Test
+    fun theSuperadminHasNoSubjectsListAndSoNoKeyToMake() = runComposeUiTest {
+        showApp(session = signedInSession(role = "superadmin"))
+        waitForText("Run the school")
+        waitForNoText("Check exams")
         waitForNoDescription("New answer key")
     }
 
     @Test
-    fun theSuperadminIsNotOfferedMakingAKeyEither() = runComposeUiTest {
-        openKeysTab("superadmin")
-        waitForNoDescription("New answer key")
-    }
-
-    @Test
-    fun comingBackFromTheKeyEditorLandsOnTheSameTab() = runComposeUiTest {
+    fun comingBackFromTheKeyEditorLandsOnTheAnswerKeysList() = runComposeUiTest {
         val subject = database.repository.addSubject("Math")
         database.repository.addKey(subject, "Quiz 1", SheetSpec(20, 4))
         showApp()
-        waitForText("Math")
 
-        onNodeWithText("Math").performClick()
-        waitForText("Answer keys")
-        onNodeWithText("Answer keys").performClick()
+        openKeysFromHome("faculty")
         waitForText("Quiz 1")
 
         onNodeWithText("Quiz 1").performClick()
         waitForText("Save answer key")        // the key editor
-        waitForNoText("Answer keys")
 
         back()
         waitForNoText("Save answer key")
-        waitForText("Quiz 1")                 // still on the Answer keys tab, not reset to Classes
+        waitForText("Quiz 1")                 // back on the Answer keys list
     }
 
     @Test
-    fun whereSheetsAreScannedFromFilesTheSetupOffersPicturesAndNeverACamera() = runComposeUiTest {
+    fun whereSheetsAreScannedFromFilesCheckExamsOffersPicturesAndNeverACamera() = runComposeUiTest {
         openClassReadyToScan(scanFromFiles = true)
 
-        onNodeWithContentDescription("Scan sheets").performClick()
-        waitForText("Choose the exam, then how to scan")
+        openCheckExamsFromTheHome()
+        waitForText("Which exam?")
         waitForText("Quiz 1")
         onNodeWithText("Quiz 1").performClick()
 
-        waitForText("Choose pictures to scan")
+        waitForText("Upload pictures")
+        waitForNoText("Open camera and scan")
+    }
+
+    @Test
+    fun checkExamsIsOnePageFromTheHomeScreenToTheScannerWithNoSubjectOrClassScreensBetween() = runComposeUiTest {
+        val subject = database.repository.addSubject("Math")
+        val classId = database.repository.addClass(subject, "7-Sampaguita")
+        database.repository.addStudent(classId, "Ana Cruz")
+        val keyId = database.repository.addKey(subject, "Quiz 1", SheetSpec(20, 4), "A".repeat(20))
+        showApp(scanFromFiles = true)
+        waitForText("Check exams")
+        onNodeWithTag("check-exams-card").performClick()
+
+        // One class only, so it is already chosen and the exams are showing.
+        waitForText("Which exam?")
+        onNodeWithTag("check-exams-go").assertIsNotEnabled()
+        onNodeWithTag("check-key:$keyId").performClick()
+        waitForText("Whose sheets?")
+        onNodeWithTag("check-exams-go").assertIsEnabled()
+        waitForText("Upload pictures")
         waitForNoText("Open camera")
     }
 }

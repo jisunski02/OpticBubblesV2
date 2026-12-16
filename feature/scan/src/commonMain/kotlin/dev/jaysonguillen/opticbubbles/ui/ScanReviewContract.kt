@@ -2,6 +2,7 @@ package dev.jaysonguillen.opticbubbles.ui
 
 import dev.jaysonguillen.opticbubbles.data.AnswerKey
 import dev.jaysonguillen.opticbubbles.data.Score
+import dev.jaysonguillen.opticbubbles.data.ScanSource
 import dev.jaysonguillen.opticbubbles.data.Scoring
 import dev.jaysonguillen.opticbubbles.data.Student
 import kotlinx.coroutines.CoroutineScope
@@ -19,6 +20,8 @@ data class ScanReviewState(
     /** [detected] with the teacher's corrections. */
     val answers: String = "",
     val doubtful: List<Int> = emptyList(),
+    /** How this sheet was taken, shown in the header so the teacher sees how it is being checked. */
+    val source: ScanSource = ScanSource.Camera,
     /** The score of [answers] against [key]; null until the key is known. */
     val score: Score? = null,
     /** Rows stay put while being corrected, so these are fixed from the first reading. */
@@ -93,7 +96,7 @@ class ScanReviewStore(
     private val saveScore: SaveScanScore,
     scope: CoroutineScope,
 ) : MviStore<ScanReviewState, ScanReviewIntent, ScanReviewResult, ScanReviewEffect>(
-    ScanReviewState(detected = capture.answers, answers = capture.answers, doubtful = capture.doubtful), scope,
+    ScanReviewState(detected = capture.answers, answers = capture.answers, doubtful = capture.doubtful, source = capture.source), scope,
 ) {
     override fun reduce(state: ScanReviewState, result: ScanReviewResult) = reduceScanReview(state, result)
 
@@ -115,7 +118,7 @@ class ScanReviewStore(
                 if (current.saving) return
                 dispatch(ScanReviewResult.Saving)
                 scope.launch {
-                    when (val outcome = saveScore(classId, student.id, key, current.answers, capture)) {
+                    when (val outcome = saveScore(classId, student, key, current.answers, capture)) {
                         is SchoolOutcome.Success -> send(ScanReviewEffect.Saved)
                         is SchoolOutcome.Failure -> dispatch(ScanReviewResult.SaveFailed(outcome.message))
                     }

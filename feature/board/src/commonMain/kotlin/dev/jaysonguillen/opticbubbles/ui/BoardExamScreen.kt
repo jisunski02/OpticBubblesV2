@@ -280,7 +280,7 @@ fun BoardExamScreen(
                                             TextButton(onClick = { onIntent(BoardExamDetailIntent.PickBand(-1)) }) { Text("Clear") }
                                         }
                                         if (students.size > 8 || state.query.isNotEmpty()) OutlinedTextField(
-                                            state.query, { onIntent(BoardExamDetailIntent.SetQuery(it)) }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text("Search ${students.size} examinees") },
+                                            state.query, { onIntent(BoardExamDetailIntent.SetQuery(it)) }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text("Search…") },
                                             leadingIcon = { Icon(Icons.Rounded.Search, null) },
                                             trailingIcon = { if (state.query.isNotEmpty()) IconButton(onClick = { onIntent(BoardExamDetailIntent.SetQuery("")) }) { Icon(Icons.Rounded.Close, "Clear search") } },
                                             shape = CircleShape, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),

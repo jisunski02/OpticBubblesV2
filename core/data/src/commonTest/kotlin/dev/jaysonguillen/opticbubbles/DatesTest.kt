@@ -24,6 +24,12 @@ class DatesTest {
     }
 
     @Test
+    fun theShortDayIsTheMonthAndDayOnly() {
+        assertEquals("Dec 9", Dates.shortDay(midnight, 0))
+        assertEquals("Dec 8", Dates.shortDay(midnight, -hour))
+    }
+
+    @Test
     fun minutesAreAlwaysTwoDigits() {
         assertEquals("Dec 9, 2026 3:07 PM", Dates.shortWithTime(midnight + 15 * hour + 7 * minute, 0))
     }

@@ -1,6 +1,8 @@
 package dev.jaysonguillen.opticbubbles.ui
 
 import dev.jaysonguillen.opticbubbles.data.AnswerKey
+import dev.jaysonguillen.opticbubbles.data.ScanResult
+import dev.jaysonguillen.opticbubbles.data.ScanSource
 import dev.jaysonguillen.opticbubbles.data.Student
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -18,14 +20,17 @@ class ScanReviewMviTest {
     // 3 right, 1 wrong, 1 blank among the first five items; the rest are right.
     private val detected = "AAB_A" + "A".repeat(15)
 
-    private class FakeReview(var failSave: Boolean = false) : ScanReviewRepository {
+    private class FakeReview(var failSave: Boolean = false, var existing: List<ScanResult> = emptyList()) : ScanReviewRepository {
         val saved = mutableListOf<String>()
         var savedImage: ByteArray? = null
+        val savedSources = mutableListOf<ScanSource>()
         override fun student(studentId: Long): Flow<Student?> = flowOf(scanTestStudent(studentId))
         override fun key(keyId: Long): Flow<AnswerKey?> = flowOf(scanTestKey(keyId))
-        override fun saveScore(classId: Long, studentId: Long, key: AnswerKey, answers: String, markedImage: ByteArray?, nameImage: ByteArray?) {
+        override fun results(classId: Long): Flow<List<ScanResult>> = flowOf(existing)
+        override fun saveScore(classId: Long, studentId: Long, key: AnswerKey, answers: String, markedImage: ByteArray?, nameImage: ByteArray?, source: ScanSource) {
             if (failSave) error("disk full")
             saved += answers
+            savedSources += source
             savedImage = markedImage
         }
     }
@@ -80,6 +85,18 @@ class ScanReviewMviTest {
     }
 
     @Test
+    fun theSourceOfTheCaptureIsShownAndSavedWithTheScore() = runTest(UnconfinedTestDispatcher()) {
+        val fake = FakeReview()
+        val upload = ScanCapture(detected, listOf(byteArrayOf(1)), source = ScanSource.Upload)
+        val store = ScanReviewStore(1, 7, 1, upload, LoadScanReviewStudent(fake), LoadScanReviewKey(fake), SaveScanScore(fake, { _, _, _, _ -> byteArrayOf(9) }), backgroundScope)
+        assertEquals(ScanSource.Upload, store.state.value.source)
+        store.onIntent(ScanReviewIntent.Start)
+        store.onIntent(ScanReviewIntent.Save)
+        assertEquals(ScanReviewEffect.Saved, store.effects.first())
+        assertEquals(listOf(ScanSource.Upload), fake.savedSources)
+    }
+
+    @Test
     fun aSheetThatCannotBeDrawnOnStillSavesItsScore() = runTest(UnconfinedTestDispatcher()) {
         val fake = FakeReview()
         val store = store(fake, { _, _, _, _ -> error("no canvas") }, backgroundScope)
@@ -88,6 +105,27 @@ class ScanReviewMviTest {
         assertEquals(ScanReviewEffect.Saved, store.effects.first())
         assertNull(fake.savedImage)
         assertEquals(1, fake.saved.size)
+    }
+
+    @Test
+    fun aStudentWhoAlreadyHasAScoreForTheExamIsRefusedWithTheSentenceAndNothingIsSaved() = runTest(UnconfinedTestDispatcher()) {
+        val fake = FakeReview(existing = listOf(scanTestResult(1, 7, keyId = 1, scannedAt = 1_796_774_400_000L, source = ScanSource.Online)))
+        val store = store(fake, { _, _, _, _ -> null }, backgroundScope)
+        store.onIntent(ScanReviewIntent.Start)
+        store.onIntent(ScanReviewIntent.Save)
+        assertTrue(store.state.value.problem!!.startsWith("Student 7 already has a score for this exam (Online, "))
+        assertTrue(store.state.value.problem!!.endsWith("). A student can only take an exam once."))
+        assertTrue(fake.saved.isEmpty())
+        assertTrue(!store.state.value.saving)
+    }
+
+    @Test
+    fun aScoreOfAnotherStudentOrExamDoesNotStopTheSave() = runTest(UnconfinedTestDispatcher()) {
+        val fake = FakeReview(existing = listOf(scanTestResult(1, 8, keyId = 1), scanTestResult(2, 7, keyId = 2)))
+        val store = store(fake, { _, _, _, _ -> null }, backgroundScope)
+        store.onIntent(ScanReviewIntent.Start)
+        store.onIntent(ScanReviewIntent.Save)
+        assertEquals(ScanReviewEffect.Saved, store.effects.first())
     }
 
     @Test

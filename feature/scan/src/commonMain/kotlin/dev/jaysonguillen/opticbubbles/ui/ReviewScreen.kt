@@ -54,10 +54,11 @@ fun ScanReviewHost(
     onRescan: () -> Unit,
     onBack: () -> Unit,
 ) {
+    val fromFiles = LocalScanFromFiles.current
     // The capture is part of the key so a rescan, which is a new reading, never inherits the old corrections.
     val store = rememberScreenStore("scanReview-$classId-$studentId-$keyId-${capture.hashCode()}") { scope ->
         val repository = ScanReviewDataRepository(repo)
-        ScanReviewStore(classId, studentId, keyId, capture, LoadScanReviewStudent(repository), LoadScanReviewKey(repository), SaveScanScore(repository, annotator), scope)
+        ScanReviewStore(classId, studentId, keyId, capture, LoadScanReviewStudent(repository), LoadScanReviewKey(repository), SaveScanScore(repository, annotator, fromFiles), scope)
     }
     val state by store.state.collectAsState()
     val currentOnSaved by rememberUpdatedState(onSaved)
@@ -129,6 +130,8 @@ fun ScanReviewScreen(state: ScanReviewState, onIntent: (ScanReviewIntent) -> Uni
                     Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Avatar(student.name, size = 48.dp)
                         Text(student.name, style = MaterialTheme.typography.titleLarge)
+                        // How this sheet is being checked: live by the camera or from a picture.
+                        ScanSourceChip(state.source)
                         ScoreRing(score.correct, score.total, size = 150.dp, stroke = 14.dp, passingMark = answerKey.effectivePassingMark)
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text("$percent%", style = MaterialTheme.typography.headlineMedium, color = scoreColor(percent / 100f, answerKey.effectivePassingMark))

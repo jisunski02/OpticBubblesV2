@@ -44,7 +44,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -60,11 +62,12 @@ import dev.jaysonguillen.opticbubbles.data.Student
 /** Makes the naming store for one class and collects it; the screen itself is stateless. [keyFilter] limits it to one exam. */
 @Composable
 fun SheetAssignHost(repo: Repository, classId: Long, keyFilter: Long?, onDone: () -> Unit) {
+    val fromFiles = LocalScanFromFiles.current
     val store = rememberScreenStore("sheetAssign-$classId-$keyFilter") { scope ->
         val repository = SheetAssignDataRepository(repo)
         SheetAssignStore(
             classId, keyFilter, ObserveSheetAssignStudents(repository), ObserveSheetAssignResults(repository), LoadSheetAssignKeyName(repository),
-            LoadSheetNameImage(repository), AssignSheetToStudent(repository), AssignSheetToNewStudent(repository), DeleteScannedSheet(repository), scope,
+            LoadSheetNameImage(repository), AssignSheetToStudent(repository), AssignSheetToNewStudent(repository), DeleteScannedSheet(repository), scope, fromFiles,
         )
     }
     val state by store.state.collectAsState()
@@ -230,7 +233,7 @@ private fun SheetCard(
                 }
             }
             Button(onClick = onChoose, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("Choose student") }
-            // Only a hint: a sheet can belong to someone who already has a score (a retake), so it is never the main button.
+            // Only a hint, so it is never the main button.
             if (suggestion != null) {
                 FilledTonalButton(onClick = { onAssign(suggestion) }, modifier = Modifier.fillMaxWidth()) {
                     Text("No name? Assign to ${suggestion.name} (the only one missing)", maxLines = 2)
@@ -241,8 +244,8 @@ private fun SheetCard(
 }
 
 /**
- * Search the class list, or type a name that isn't on it yet. A student who already has a score for this exam can still be
- * chosen (a retake gives them a second one); the list just says what they have and puts them after those with none.
+ * Search the class list, or type a name that isn't on it yet. A student who already has a score for this exam (one score per student per exam,
+ * however it was made) is shown greyed out with "Taken · Online · Dec 9" and cannot be chosen; the list puts them after those with none.
  */
 @Composable
 fun StudentPickerDialog(
@@ -263,6 +266,7 @@ fun StudentPickerDialog(
     var query by remember { mutableStateOf("") }
     val trimmedQuery = query.trim()
     val shown = students.filter { trimmedQuery.isEmpty() || it.name.contains(trimmedQuery, ignoreCase = true) }.sortedBy { it.id in existing }
+    val fromFiles = LocalScanFromFiles.current
     val exact = students.any { it.name.equals(trimmedQuery, ignoreCase = true) }
     // A signed-in person picks from the school's students; new ones are added by an admin.
     val mayAddNew = allowed(Capabilities.EDIT_STRUCTURE)
@@ -280,6 +284,7 @@ fun StudentPickerDialog(
                     label = { Text(if (mayAddNew) "Search, or type a new name" else "Search") },
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
                 )
+                if (existing.isNotEmpty()) Text(SCAN_TAKEN_PICKER_NOTE, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 LazyColumn(Modifier.heightIn(max = 340.dp)) {
                     if (mayAddNew && trimmedQuery.isNotEmpty() && !exact) item {
                         Row(
@@ -296,14 +301,18 @@ fun StudentPickerDialog(
                     }
                     items(shown, key = { it.id }) { student ->
                         val had = existing[student.id]
+                        val taken = scanStudentAlreadyHasScore(had)
                         Row(
-                            Modifier.fillMaxWidth().clickable { onPick(student) }.padding(vertical = 8.dp),
+                            Modifier.fillMaxWidth().alpha(if (taken) 0.5f else 1f).clickable(enabled = !taken) { onPick(student) }.padding(vertical = 8.dp).testTag("student:${student.id}"),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(14.dp),
                         ) {
                             Avatar(student.name, size = 36.dp)
-                            Text(student.name, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-                            if (had != null) Text("Has ${had.score}/${had.total}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Column(Modifier.weight(1f)) {
+                                Text(student.name, style = MaterialTheme.typography.titleSmall)
+                                if (had != null) Text(scanTakenBadge(had, fromFiles), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            if (had != null) Text("${had.score}/${had.total}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }

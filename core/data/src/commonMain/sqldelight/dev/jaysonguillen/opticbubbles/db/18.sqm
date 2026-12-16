@@ -1,0 +1,3 @@
+-- v18 -> v19: how a score was checked: 'camera' (a live camera scan), 'upload' (a picture of the sheet, from the gallery or a file) or 'online' (an online assessment,
+-- which only comes down from the school). Rows made before this column cannot say how they were checked, so they all read as 'camera'.
+ALTER TABLE scanResult ADD COLUMN source TEXT NOT NULL DEFAULT 'camera';
